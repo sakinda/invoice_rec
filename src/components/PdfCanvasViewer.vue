@@ -80,7 +80,7 @@ async function renderAllPages(seq: number) {
   if (!pdfDoc || !pagesRoot.value || !scrollContainer.value) return
   pagesRoot.value.innerHTML = ''
 
-  const containerWidth = Math.max(280, scrollContainer.value.clientWidth - 28)
+  const containerWidth = Math.max(200, scrollContainer.value.clientWidth - 28)
   const dpr = Math.min(2, window.devicePixelRatio || 1)
 
   for (let p = 1; p <= pdfDoc.numPages; p++) {

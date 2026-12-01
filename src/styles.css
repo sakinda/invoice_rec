@@ -29,6 +29,16 @@
 html,
 body {
   height: 100%;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 body {
@@ -36,15 +46,19 @@ body {
     'Apple Color Emoji', 'Segoe UI Emoji';
   background: var(--rf-surface);
   color: var(--rf-text);
+  overscroll-behavior-x: none;
 }
 
 .rf-container {
   max-width: 1440px;
+  width: 100%;
 }
 
 .rf-card.el-card {
   border: 1px solid var(--rf-border);
   box-shadow: var(--rf-shadow-card);
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .rf-card.el-card .el-card__header {
@@ -121,20 +135,22 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 72px;
+  height: calc(68px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid var(--rf-border);
   z-index: 50;
 }
 
 .rf-navbar__inner {
   width: 100%;
-  max-width: 480px;
+  max-width: 520px;
   height: 44px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
   background: var(--rf-surface-low);
   border: 1px solid var(--rf-border);
   border-radius: 9999px;

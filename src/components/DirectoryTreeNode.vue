@@ -3,8 +3,8 @@
     <div v-if="node.type === 'folder'">
       <button
         type="button"
-        class="w-full flex items-center gap-2 rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-[color:var(--rf-surface-low)] active:bg-slate-200/70"
-        :style="{ paddingLeft: `${depth * 18 + 10}px` }"
+        class="w-full max-w-full flex items-center gap-2 rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-[color:var(--rf-surface-low)] active:bg-slate-200/70"
+        :style="{ paddingLeft: `${Math.min(depth, 5) * 14 + 10}px` }"
         @click="$emit('toggle-folder', node.path)"
       >
         <span class="shrink-0 text-[color:var(--rf-text-muted)] text-xs w-4 text-center">
@@ -42,13 +42,13 @@
     <button
       v-else
       type="button"
-      class="w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition-colors border"
+      class="w-full max-w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition-colors border"
       :class="
         isSelected
           ? 'bg-blue-50 border-blue-200 text-blue-700 font-semibold'
           : 'border-transparent hover:bg-[color:var(--rf-surface-low)] active:bg-slate-200/70 text-[color:var(--rf-text)]'
       "
-      :style="{ paddingLeft: `${depth * 18 + 14}px` }"
+      :style="{ paddingLeft: `${Math.min(depth, 5) * 14 + 14}px` }"
       :title="node.name"
       @click="$emit('select-file', node)"
     >

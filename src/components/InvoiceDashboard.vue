@@ -52,17 +52,18 @@
     >
       <!-- PC 左侧常驻目录栏 -->
       <div class="w-[340px] lg:w-[390px] shrink-0 flex flex-col bg-white border border-[color:var(--rf-border)] rounded-[12px] shadow-[var(--rf-shadow-card)] overflow-hidden">
-        <div class="px-4 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 shrink-0">
+        <div class="px-4 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-wrap shrink-0">
           <div class="flex items-center gap-2 min-w-0">
             <span class="font-semibold text-base truncate">发票目录</span>
             <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium tabular-nums shrink-0">
               {{ totalFiles }} 个文件
             </span>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <el-button size="small" @click="mergerVisible = true">合并Excel</el-button>
-            <el-button size="small" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
-            <el-button size="small" @click="logout">锁定</el-button>
+          <div class="flex items-center gap-1 flex-wrap shrink-0">
+            <el-button size="small" class="!ml-0" @click="collapseAll">收起</el-button>
+            <el-button size="small" class="!ml-0" @click="mergerVisible = true">合并Excel</el-button>
+            <el-button size="small" class="!ml-0" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
+            <el-button size="small" class="!ml-0" @click="logout">锁定</el-button>
           </div>
         </div>
 
@@ -211,17 +212,18 @@
         v-if="!selectedFile"
         class="bg-white border border-[color:var(--rf-border)] rounded-[12px] shadow-[var(--rf-shadow-card)] overflow-hidden"
       >
-        <div class="px-4 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2">
+        <div class="px-3.5 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-wrap">
           <div class="flex items-center gap-2 min-w-0">
             <span class="font-semibold text-base truncate">发票目录</span>
             <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium tabular-nums shrink-0">
               {{ totalFiles }} 个
             </span>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <el-button size="small" @click="mergerVisible = true">合并</el-button>
-            <el-button size="small" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
-            <el-button size="small" @click="logout">锁定</el-button>
+          <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+            <el-button size="small" class="!ml-0 !px-2.5" @click="collapseAll">收起</el-button>
+            <el-button size="small" class="!ml-0 !px-2.5" @click="mergerVisible = true">合并</el-button>
+            <el-button size="small" class="!ml-0 !px-2.5" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
+            <el-button size="small" class="!ml-0 !px-2.5" @click="logout">锁定</el-button>
           </div>
         </div>
 
@@ -367,14 +369,15 @@
         title="发票目录"
       >
         <div class="flex flex-col h-full gap-3 -mt-2">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1.5">
             <el-input
               v-model="searchQuery"
               clearable
               placeholder="搜索文件名..."
-              class="flex-1"
+              class="flex-1 min-w-0"
             />
-            <el-button size="small" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
+            <el-button size="small" class="!ml-0 !px-2.5 shrink-0" @click="collapseAll">收起</el-button>
+            <el-button size="small" class="!ml-0 !px-2.5 shrink-0" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
           </div>
 
           <div class="flex-1 overflow-y-auto">
@@ -505,6 +508,13 @@ function toggleExpandAll() {
     expandedPaths.value = new Set()
   } else {
     expandedPaths.value = new Set(allFolderPaths.value)
+  }
+}
+
+function collapseAll() {
+  expandedPaths.value = new Set()
+  if (searchQuery.value.trim()) {
+    searchQuery.value = ''
   }
 }
 
