@@ -60,6 +60,7 @@
             </span>
           </div>
           <div class="flex items-center gap-1 shrink-0">
+            <el-button size="small" @click="mergerVisible = true">合并Excel</el-button>
             <el-button size="small" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
             <el-button size="small" @click="logout">锁定</el-button>
           </div>
@@ -218,6 +219,7 @@
             </span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
+            <el-button size="small" @click="mergerVisible = true">合并</el-button>
             <el-button size="small" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
             <el-button size="small" @click="logout">锁定</el-button>
           </div>
@@ -396,6 +398,12 @@
         </div>
       </el-drawer>
     </div>
+
+    <!-- 多 Excel 合并弹窗 -->
+    <ExcelMergerDialog
+      v-model="mergerVisible"
+      @saved-to-r2="loadTree(false)"
+    />
   </div>
 </template>
 
@@ -418,6 +426,7 @@ import {
 } from '../lib/dashboard'
 import DirectoryTreeNode from './DirectoryTreeNode.vue'
 import PdfCanvasViewer from './PdfCanvasViewer.vue'
+import ExcelMergerDialog from './ExcelMergerDialog.vue'
 
 const props = defineProps<{
   active: boolean
@@ -444,6 +453,7 @@ const downloading = ref(false)
 
 const pcPdfMode = ref<'native' | 'pdfjs'>('native')
 const drawerVisible = ref(false)
+const mergerVisible = ref(false)
 
 // 响应式屏幕断点检测（< 768px 切换为移动端抽屉交互）
 const isMobile = ref(false)

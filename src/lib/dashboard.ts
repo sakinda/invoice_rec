@@ -169,3 +169,14 @@ export function extractFolderPaths(nodes: InvoiceTreeNode[], out: string[] = [])
   }
   return out
 }
+
+export function extractExcelFiles(nodes: InvoiceTreeNode[], out: InvoiceTreeNode[] = []): InvoiceTreeNode[] {
+  for (const n of nodes) {
+    if (n.type === 'file' && getFileCategory(n.ext) === 'excel') {
+      out.push(n)
+    } else if (n.type === 'folder' && n.children) {
+      extractExcelFiles(n.children, out)
+    }
+  }
+  return out
+}

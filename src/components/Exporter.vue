@@ -16,9 +16,15 @@
           >
             ☁️ 保存到 Cloudflare R2
           </el-button>
+          <el-button
+            plain
+            @click="mergerDialogVisible = true"
+          >
+            📊 合并多个 Excel
+          </el-button>
         </div>
         <div class="text-xs text-[color:var(--rf-text-muted)]">
-          本地导出包含 report.xlsx + pdfs/；保存到 R2 后 Mac 后台会自动拉回本地 iCloud
+          保存到 R2 时若目录已有 Excel 可自动追加合并；Mac 后台会自动同步到本地 iCloud
         </div>
       </div>
 
@@ -32,7 +38,7 @@
     <el-dialog
       v-model="r2DialogVisible"
       title="保存到 Cloudflare R2"
-      width="min(620px, 94vw)"
+      width="min(640px, 94vw)"
       :close-on-click-modal="!uploading"
       :close-on-press-escape="!uploading"
     >
@@ -97,38 +103,87 @@
         </div>
 
         <!-- 上传内容勾选 -->
-        <div class="flex flex-col gap-2.5 p-3.5 rounded-xl bg-[color:var(--rf-surface)] border border-[color:var(--rf-border)]">
+        <div class="flex flex-col gap-3 p-3.5 rounded-xl bg-[color:var(--rf-surface)] border border-[color:var(--rf-border)]">
           <el-checkbox v-model="includePdfs" :disabled="uploading">
             上传重命名后的 PDF 发票（共 {{ validInvoices.length }} 个）
           </el-checkbox>
 
-          <div class="flex items-center gap-3 flex-wrap">
+          <div class="flex flex-col gap-2.5">
             <el-checkbox v-model="includeExcel" :disabled="uploading">
-              同时上传汇总 Excel
+              同时保存汇总 Excel
             </el-checkbox>
-            <el-input
-              v-if="includeExcel"
-              v-model="excelFilename"
-              size="small"
-              style="width: 240px"
-              placeholder="例如 report_2026-12.xlsx"
-              :disabled="uploading"
-            />
+
+            <!-- 若目标目录下检测到已有 Excel，提供「追加合并」或「新建」切换 -->
+            <div v-if="includeExcel" class="pl-6 flex flex-col gap-2.5">
+              <div
+                v-if="excelsInTargetFolder.length > 0"
+                class="p-2.5 rounded-lg bg-blue-50/80 border border-blue-200 flex flex-col gap-2"
+              >
+                <div class="text-xs font-semibold text-blue-800">
+                  检测到该目录已有 {{ excelsInTargetFolder.length }} 份 Excel，可直接追加合并（避免产生多个零散表格）：
+                </div>
+                <el-radio-group v-model="excelSaveMode" size="small" :disabled="uploading">
+                  <el-radio label="append">追加合并到已有 Excel（推荐）</el-radio>
+                  <el-radio label="new">新建独立 Excel</el-radio>
+                </el-radio-group>
+
+                <template v-if="excelSaveMode === 'append'">
+                  <el-select
+                    v-model="appendTargetExcelKey"
+                    size="small"
+                    style="width: 100%"
+                    :disabled="uploading"
+                  >
+                    <el-option
+                      v-for="ex in excelsInTargetFolder"
+                      :key="ex.path"
+                      :label="ex.name"
+                      :value="ex.path"
+                    />
+                  </el-select>
+                  <div class="flex flex-wrap gap-3">
+                    <el-checkbox v-model="appendDeduplicate" size="small" :disabled="uploading">
+                      自动去重（跳过重复发票）
+                    </el-checkbox>
+                    <el-checkbox v-model="appendSortByDateAsc" size="small" :disabled="uploading">
+                      按发票日期升序排列
+                    </el-checkbox>
+                  </div>
+                </template>
+              </div>
+
+              <div v-if="excelSaveMode === 'new' || excelsInTargetFolder.length === 0" class="flex items-center gap-2">
+                <span class="text-xs text-[color:var(--rf-text-muted)] shrink-0">Excel 文件名：</span>
+                <el-input
+                  v-model="excelFilename"
+                  size="small"
+                  style="width: 240px"
+                  placeholder="例如 report_2026-12.xlsx"
+                  :disabled="uploading"
+                />
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- 待上传目标路径预览 -->
         <div class="flex flex-col gap-1.5">
           <div class="text-xs font-semibold text-[color:var(--rf-text-muted)]">
-            将上传 {{ plannedUploads.length }} 个文件至 Cloudflare R2：
+            将写入 {{ plannedUploads.length }} 个文件至 Cloudflare R2：
           </div>
           <div class="max-h-44 overflow-y-auto rounded-lg border border-[color:var(--rf-border)] bg-white p-2.5 flex flex-col gap-1">
             <div
               v-for="item in plannedUploads"
               :key="item.key"
-              class="text-xs font-mono text-[color:var(--rf-text)] break-all py-0.5 border-b border-slate-100 last:border-b-0"
+              class="text-xs font-mono text-[color:var(--rf-text)] break-all py-0.5 border-b border-slate-100 last:border-b-0 flex items-center justify-between gap-2"
             >
-              {{ item.key }}
+              <span>{{ item.key }}</span>
+              <span
+                v-if="item.isAppendExcel"
+                class="shrink-0 text-[11px] font-sans px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-semibold"
+              >
+                追加合并
+              </span>
             </div>
             <div v-if="plannedUploads.length === 0" class="text-xs text-[color:var(--rf-text-muted)] py-2 text-center">
               请至少勾选一项要上传的内容
@@ -144,7 +199,7 @@
             :stroke-width="10"
           />
           <div v-if="uploading" class="text-xs text-[color:var(--rf-text-muted)]">
-            正在直传 Cloudflare R2：已完成 {{ uploadedCount }} / {{ totalUploadCount }} 个文件...
+            {{ uploadProgressText }}
           </div>
           <el-alert
             v-if="uploadDoneMsg"
@@ -173,16 +228,22 @@
             :disabled="needPassword || plannedUploads.length === 0"
             @click="startUploadToR2"
           >
-            {{ uploading ? `上传中 (${uploadedCount}/${totalUploadCount})` : `确认上传 (${plannedUploads.length} 个文件)` }}
+            {{ uploading ? `上传中 (${uploadedCount}/${totalUploadCount})` : `确认保存 (${plannedUploads.length} 个文件)` }}
           </el-button>
         </div>
       </template>
     </el-dialog>
+
+    <!-- 独立多 Excel 合并弹窗 -->
+    <ExcelMergerDialog
+      v-model="mergerDialogVisible"
+      :initial-folder="targetFolder"
+    />
   </el-card>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { SplitInvoice } from '../lib/types'
 import { applyRenameTemplate, buildExcelBlob, buildExcelRows, exportZip } from '../lib/export'
@@ -194,11 +255,16 @@ import {
 } from '../lib/storage'
 import {
   DashboardApiError,
+  extractExcelFiles,
   extractFolderPaths,
+  fetchInvoiceFileUrl,
   fetchInvoiceTree,
   requestUploadUrls,
-  uploadBlobToR2
+  uploadBlobToR2,
+  type InvoiceTreeNode
 } from '../lib/dashboard'
+import { appendRowsToExcelBuffer } from '../lib/excelMerge'
+import ExcelMergerDialog from './ExcelMergerDialog.vue'
 
 const props = defineProps<{
   invoices: SplitInvoice[]
@@ -240,6 +306,9 @@ async function doExport() {
   ElMessage.success('已导出')
 }
 
+// --- 独立多 Excel 合并弹窗 ---
+const mergerDialogVisible = ref(false)
+
 // --- 保存到 Cloudflare R2 相关状态 ---
 const r2DialogVisible = ref(false)
 const password = ref('')
@@ -248,16 +317,22 @@ const needPassword = ref(false)
 const passwordError = ref('')
 
 const existingFolders = ref<string[]>([])
+const allR2Excels = ref<InvoiceTreeNode[]>([])
 const loadingFolders = ref(false)
 const targetFolder = ref('')
 
 const includePdfs = ref(true)
 const includeExcel = ref(true)
 const excelFilename = ref('report.xlsx')
+const excelSaveMode = ref<'append' | 'new'>('new')
+const appendTargetExcelKey = ref('')
+const appendDeduplicate = ref(true)
+const appendSortByDateAsc = ref(false)
 
 const uploading = ref(false)
 const uploadedCount = ref(0)
 const totalUploadCount = ref(0)
+const uploadProgressText = ref('')
 const uploadError = ref('')
 const uploadDoneMsg = ref('')
 
@@ -302,10 +377,38 @@ function normalizeFolderPrefix(raw: string): string {
     .join('/')
 }
 
+// 查找当前选定目录下的所有已有 Excel（直接子文件）
+const excelsInTargetFolder = computed(() => {
+  const prefix = normalizeFolderPrefix(targetFolder.value)
+  return allR2Excels.value.filter(f => {
+    const parts = f.path.split('/')
+    const dir = parts.length > 1 ? parts.slice(0, -1).join('/') : ''
+    return dir === prefix
+  })
+})
+
+// 当目标目录或云端 Excel 列表变化时，自动决定是否默认开启「追加合并」
+watch(
+  excelsInTargetFolder,
+  list => {
+    if (list.length > 0) {
+      excelSaveMode.value = 'append'
+      if (!list.some(x => x.path === appendTargetExcelKey.value)) {
+        appendTargetExcelKey.value = list[0].path
+      }
+    } else {
+      excelSaveMode.value = 'new'
+      appendTargetExcelKey.value = ''
+    }
+  },
+  { immediate: true }
+)
+
 type PlannedUploadItem = {
   key: string
   contentType: string
-  getBlob: () => Blob
+  isAppendExcel?: boolean
+  getBlob?: () => Blob
 }
 
 const plannedUploads = computed<PlannedUploadItem[]>(() => {
@@ -343,19 +446,32 @@ const plannedUploads = computed<PlannedUploadItem[]>(() => {
   }
 
   if (includeExcel.value && validInvoices.value.length > 0) {
-    let xlsName = excelFilename.value.trim() || 'report.xlsx'
-    if (!xlsName.toLowerCase().endsWith('.xlsx')) {
-      xlsName += '.xlsx'
+    const isAppend =
+      excelsInTargetFolder.value.length > 0 &&
+      excelSaveMode.value === 'append' &&
+      Boolean(appendTargetExcelKey.value)
+
+    if (isAppend) {
+      items.push({
+        key: appendTargetExcelKey.value,
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        isAppendExcel: true
+      })
+    } else {
+      let xlsName = excelFilename.value.trim() || 'report.xlsx'
+      if (!xlsName.toLowerCase().endsWith('.xlsx')) {
+        xlsName += '.xlsx'
+      }
+      xlsName = xlsName.replace(/[\/\\:*?"<>|]+/g, '_')
+      const uniqueXls = makeUniqueName(xlsName)
+      const key = prefix ? `${prefix}/${uniqueXls}` : uniqueXls
+      const snapInvoices = validInvoices.value
+      items.push({
+        key,
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        getBlob: () => buildExcelBlob({ invoices: snapInvoices, renameTemplate: tpl })
+      })
     }
-    xlsName = xlsName.replace(/[\/\\:*?"<>|]+/g, '_')
-    const uniqueXls = makeUniqueName(xlsName)
-    const key = prefix ? `${prefix}/${uniqueXls}` : uniqueXls
-    const snapInvoices = validInvoices.value
-    items.push({
-      key,
-      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      getBlob: () => buildExcelBlob({ invoices: snapInvoices, renameTemplate: tpl })
-    })
   }
 
   return items
@@ -398,6 +514,7 @@ async function loadExistingFolders() {
   try {
     const res = await fetchInvoiceTree(password.value)
     existingFolders.value = extractFolderPaths(res.tree)
+    allR2Excels.value = extractExcelFiles(res.tree)
     needPassword.value = false
   } catch (err: any) {
     if (err instanceof DashboardApiError && err.status === 401) {
@@ -433,8 +550,35 @@ async function startUploadToR2() {
   uploadDoneMsg.value = ''
   uploadedCount.value = 0
   totalUploadCount.value = items.length
+  uploadProgressText.value = '正在准备上传链接...'
+
+  let appendStatsMsg = ''
 
   try {
+    // 若选择了追加合并已有 Excel，先下载旧 Excel 并在前端完成合并
+    let mergedExcelBlob: Blob | null = null
+    const appendItem = items.find(i => i.isAppendExcel)
+    if (appendItem) {
+      uploadProgressText.value = `正在拉取已有表格并追加合并：${appendItem.key}...`
+      const fileInfo = await fetchInvoiceFileUrl(password.value, appendItem.key, false)
+      const oldResp = await fetch(fileInfo.url)
+      if (!oldResp.ok) {
+        throw new Error(`拉取已有 Excel 失败 (${oldResp.status}): ${appendItem.key}`)
+      }
+      const oldBuf = await oldResp.arrayBuffer()
+      const tpl = getRenameTemplate()
+      const newRows = buildExcelRows(validInvoices.value, tpl)
+      const merged = appendRowsToExcelBuffer(oldBuf, newRows, {
+        deduplicate: appendDeduplicate.value,
+        sortByDateAsc: appendSortByDateAsc.value
+      })
+      mergedExcelBlob = merged.blob
+      appendStatsMsg = `（Excel 已追加合并：当前共 ${merged.rows.length} 条记录${
+        merged.duplicateSkipped > 0 ? `，自动去重 ${merged.duplicateSkipped} 条` : ''
+      }）`
+    }
+
+    uploadProgressText.value = `正在直传 Cloudflare R2：0 / ${items.length} 个文件...`
     const presignedList = await requestUploadUrls(
       password.value,
       items.map(i => ({ key: i.key, contentType: i.contentType }))
@@ -449,8 +593,10 @@ async function startUploadToR2() {
         const cur = items[idx++]
         const target = urlByKey.get(cur.key)
         if (!target) throw new Error(`未获取到上传链接: ${cur.key}`)
-        await uploadBlobToR2(target.url, cur.getBlob(), target.contentType)
+        const blob = cur.isAppendExcel ? mergedExcelBlob! : cur.getBlob!()
+        await uploadBlobToR2(target.url, blob, target.contentType)
         uploadedCount.value++
+        uploadProgressText.value = `正在直传 Cloudflare R2：已完成 ${uploadedCount.value} / ${items.length} 个文件...`
       }
     }
 
@@ -458,8 +604,10 @@ async function startUploadToR2() {
       Array.from({ length: Math.min(concurrency, items.length) }, () => worker())
     )
 
-    uploadDoneMsg.value = `已成功保存 ${items.length} 个文件到 Cloudflare R2！Mac 后台将在 5 分钟内自动下载到本地 iCloud 文件夹。`
+    uploadDoneMsg.value = `已成功保存 ${items.length} 个文件到 Cloudflare R2${appendStatsMsg}！Mac 后台将在 5 分钟内自动同步至本地 iCloud。`
     ElMessage.success(`成功保存 ${items.length} 个文件到 Cloudflare R2`)
+    // 刷新目录列表，方便下一批紧接着追加
+    loadExistingFolders().catch(() => {})
   } catch (err: any) {
     if (err instanceof DashboardApiError && err.status === 401) {
       clearDashboardPassword()
