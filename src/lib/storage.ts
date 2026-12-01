@@ -7,6 +7,8 @@ const K = {
   modelId: 'invoice_rec_ai.model_id',
   separator: 'invoice_rec_ai.separator',
   concurrency: 'invoice_rec_ai.concurrency',
+  fontSize: 'invoice_rec_ai.font_size',
+  dashboardPassword: 'invoice_rec_ai.dashboard_password',
   experienceEnabled: 'invoice_rec_ai.experience_enabled',
   companyRules: 'invoice_rec_ai.company_rules'
 } as const
@@ -210,6 +212,35 @@ export function getConcurrency(): number {
 export function setConcurrency(v: number) {
   const clamped = Math.max(1, Math.min(10, Math.floor(v) || 1))
   localStorage.setItem(K.concurrency, String(clamped))
+}
+
+export type FontSizeMode = 'default' | 'large'
+
+export function getFontSize(): FontSizeMode {
+  const v = localStorage.getItem(K.fontSize)
+  return v === 'large' ? 'large' : 'default'
+}
+
+export function applyFontSize(mode: FontSizeMode) {
+  if (typeof document === 'undefined') return
+  document.documentElement.classList.toggle('rf-font-large', mode === 'large')
+}
+
+export function setFontSize(mode: FontSizeMode) {
+  localStorage.setItem(K.fontSize, mode)
+  applyFontSize(mode)
+}
+
+export function getDashboardPassword(): string {
+  return localStorage.getItem(K.dashboardPassword) ?? ''
+}
+
+export function setDashboardPassword(pwd: string) {
+  localStorage.setItem(K.dashboardPassword, pwd)
+}
+
+export function clearDashboardPassword() {
+  localStorage.removeItem(K.dashboardPassword)
 }
 
 export function getExperienceEnabled(): boolean {

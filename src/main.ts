@@ -3,5 +3,8 @@ import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
 import './styles.css'
 import App from './App.vue'
+import { applyFontSize, getFontSize } from './lib/storage'
+
+applyFontSize(getFontSize())
 
 createApp(App).use(ElementPlus).mount('#app')

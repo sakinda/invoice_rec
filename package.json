@@ -10,6 +10,8 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1183.0",
+    "@aws-sdk/s3-request-presigner": "^3.1183.0",
     "element-plus": "^2.8.8",
     "jszip": "^3.10.1",
     "pdf-lib": "^1.17.1",
@@ -19,8 +21,9 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
-    "@types/pdfjs-dist": "^2.10.378",
     "@types/node": "^22.15.21",
+    "@types/pdfjs-dist": "^2.10.378",
+    "@vercel/node": "^34.0.0",
     "@vitejs/plugin-vue": "^4.6.2",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.5.3",

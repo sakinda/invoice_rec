@@ -130,10 +130,10 @@ body {
 
 .rf-navbar__inner {
   width: 100%;
-  max-width: 420px;
+  max-width: 480px;
   height: 44px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   background: var(--rf-surface-low);
   border: 1px solid var(--rf-border);
@@ -167,4 +167,53 @@ body {
   background: var(--rf-surface-card);
   box-shadow: var(--rf-shadow-card);
   color: var(--rf-text);
+}
+
+/* 全局大字体模式（设置页可随时切换，持久化至 localStorage） */
+html.rf-font-large {
+  font-size: 19px;
+  --el-font-size-extra-large: 24px;
+  --el-font-size-large: 21px;
+  --el-font-size-medium: 19px;
+  --el-font-size-base: 17px;
+  --el-font-size-small: 16px;
+  --el-font-size-extra-small: 15px;
+}
+
+html.rf-font-large body {
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+html.rf-font-large .rf-card.el-card .el-card__header {
+  font-size: 19px;
+}
+
+html.rf-font-large .rf-form .el-form-item__label {
+  font-size: 15px;
+}
+
+html.rf-font-large .rf-table.el-table,
+html.rf-font-large .rf-table.el-table .el-table__header-wrapper th.el-table__cell,
+html.rf-font-large .rf-table.el-table .el-table__body td.el-table__cell {
+  font-size: 16px;
+}
+
+html.rf-font-large .el-input__inner,
+html.rf-font-large .el-textarea__inner,
+html.rf-font-large .el-select__selected-item,
+html.rf-font-large .el-button {
+  font-size: 16px;
+}
+
+html.rf-font-large .rf-navbar {
+  height: 78px;
+}
+
+html.rf-font-large .rf-navbar__inner {
+  height: 50px;
+}
+
+html.rf-font-large .rf-nav-item {
+  font-size: 17px;
 }

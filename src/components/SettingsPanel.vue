@@ -39,6 +39,18 @@
                 </div>
               </div>
             </el-form-item>
+
+            <el-form-item label="界面字体大小">
+              <div class="flex flex-col gap-2 w-full">
+                <el-radio-group v-model="fontSize">
+                  <el-radio-button label="default">默认字体</el-radio-button>
+                  <el-radio-button label="large">大字体模式</el-radio-button>
+                </el-radio-group>
+                <div class="text-xs text-[color:var(--rf-text-muted)] leading-relaxed">
+                  开启“大字体模式”后全局生效，发票看板目录、处理表格与导航文字将同步放大，便于阅读与触控操作。
+                </div>
+              </div>
+            </el-form-item>
           </div>
 
           <el-form-item label="重命名模板">
@@ -120,16 +132,19 @@ import {
   defaultPrompt,
   getApiKeys,
   getConcurrency,
+  getFontSize,
   getModelId,
   getPrompt,
   getRenameTemplate,
   getSeparator,
   setApiKeys,
   setConcurrency,
+  setFontSize,
   setModelId,
   setPrompt,
   setRenameTemplate,
   setSeparator,
+  type FontSizeMode,
   type TemplateSeparator
 } from '../lib/storage'
 import type { GeminiModelId } from '../lib/types'
@@ -180,6 +195,7 @@ const prompt = ref('')
 const renameTpl = ref('')
 const modelId = ref<GeminiModelId>('gemini-3.5-flash-lite')
 const concurrency = ref<number>(getConcurrency())
+const fontSize = ref<FontSizeMode>(getFontSize())
 
 const separator = ref<TemplateSeparator>(getSeparator())
 const selectedTokenKeys = ref<TokenKey[]>(['date', 'company', 'invoice_no', 'purpose_short', 'amount', 'currency'])
@@ -192,6 +208,7 @@ watchEffect(() => {
   prompt.value = getPrompt()
   modelId.value = getModelId()
   concurrency.value = getConcurrency()
+  fontSize.value = getFontSize()
 
   const savedSep = getSeparator()
   separator.value = savedSep
@@ -216,6 +233,13 @@ watch(
     if (typeof newConcurrency === 'number' && newConcurrency >= 1) {
       setConcurrency(newConcurrency)
     }
+  }
+)
+
+watch(
+  fontSize,
+  (newFontSize) => {
+    setFontSize(newFontSize)
   }
 )
 
@@ -275,6 +299,7 @@ function save() {
   setSeparator(separator.value)
   setModelId(modelId.value)
   setConcurrency(concurrency.value)
+  setFontSize(fontSize.value)
   ElMessage.success('已保存')
 }
 
