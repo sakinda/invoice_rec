@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { ListObjectsV2Command, type ListObjectsV2CommandOutput } from '@aws-sdk/client-s3'
-import { getR2Client, isIgnoredObjectKey, verifyDashboardAuth } from '../_r2'
+import { getR2Client, isIgnoredObjectKey, verifyDashboardAuth } from '../_r2.js'
 
 type TreeNode = {
   name: string
