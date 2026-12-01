@@ -17,11 +17,16 @@ const BRCTL_BIN = '/usr/bin/brctl'
 
 const CONFIG_PATH =
   process.env.R2_CONFIG_PATH || path.join(os.homedir(), '.config', 'invoice-rec', 'r2.json')
+const PAUSE_FILE = path.join(os.homedir(), '.config', 'invoice-rec', 'sync.paused')
 const ICLOUD_DIR =
   process.env.ICLOUD_INVOICE_DIR ||
   path.join(os.homedir(), 'Library', 'Mobile Documents', 'com~apple~CloudDocs', '发票')
 const CONCURRENCY = Math.max(1, Number(process.env.SYNC_CONCURRENCY || 4))
 const LOCK_FILE = '/tmp/invoice-rec-r2-sync.lock'
+
+function isSyncPaused() {
+  return fs.existsSync(PAUSE_FILE)
+}
 
 function acquireLock() {
   if (fs.existsSync(LOCK_FILE)) {
@@ -189,6 +194,11 @@ async function runPool(items, concurrency, fn) {
 }
 
 async function main() {
+  if (isSyncPaused()) {
+    log('⏸️ 同步已手动暂停（检测到 sync.paused），跳过本次执行以节省流量')
+    return
+  }
+
   if (!acquireLock()) {
     log('跳过: 上一轮同步任务仍在运行中，本次定时触发自动让路')
     return
@@ -266,7 +276,12 @@ async function main() {
     log(
       `准备上传 ${toUpload.length} 个新增/更新文件（其中 ${datalessCount} 个将临时从 iCloud 下载并在上传后立即释放回云端；跳过 ${skipped} 个未变更文件）...`
     )
+    let pausedMidRun = false
     await runPool(toUpload, CONCURRENCY, async item => {
+      if (isSyncPaused()) {
+        pausedMidRun = true
+        return
+      }
       let downloadedTemporarily = false
       try {
         for (let attempt = 1; attempt <= 2; attempt++) {
@@ -318,6 +333,11 @@ async function main() {
     })
   } else {
     log(`所有 ${skipped} 个文件均为最新，无需上传`)
+  }
+
+  if (isSyncPaused()) {
+    log(`⏸️ 已响应手动暂停指令，安全中止剩余上传（本轮已上传 ${uploaded} 个，已释放回云端 ${evictedCount} 个）。`)
+    return
   }
 
   let deleted = 0
