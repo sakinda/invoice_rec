@@ -90,6 +90,14 @@ export function buildWorkbook(
   return wb
 }
 
+export function buildExcelBlob(opts: { invoices: SplitInvoice[]; renameTemplate: string }): Blob {
+  const wb = buildWorkbook(opts.invoices, opts.renameTemplate)
+  const excelBytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+  return new Blob([excelBytes], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  })
+}
+
 export async function exportZip(opts: { invoices: SplitInvoice[]; renameTemplate: string }): Promise<Blob> {
   const zip = new JSZip()
 

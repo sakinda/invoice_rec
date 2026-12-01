@@ -109,3 +109,63 @@ export function formatDateTime(iso?: string): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+
+export type PresignedUploadItem = {
+  key: string
+  url: string
+  contentType: string
+}
+
+export async function requestUploadUrls(
+  password: string,
+  files: Array<{ key: string; contentType?: string }>
+): Promise<PresignedUploadItem[]> {
+  const resp = await fetch('/api/invoices/upload-url', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(password)
+    },
+    body: JSON.stringify({ files })
+  })
+
+  const data = await resp.json().catch(() => ({}))
+  if (!resp.ok) {
+    throw new DashboardApiError(
+      data?.error || `获取上传链接失败 (${resp.status})`,
+      resp.status,
+      data?.code
+    )
+  }
+
+  return (data?.urls ?? []) as PresignedUploadItem[]
+}
+
+export async function uploadBlobToR2(
+  presignedUrl: string,
+  blob: Blob,
+  contentType: string
+): Promise<void> {
+  const resp = await fetch(presignedUrl, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': contentType
+    },
+    body: blob
+  })
+
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => '')
+    throw new Error(`直传 Cloudflare R2 失败 (${resp.status}): ${text || resp.statusText}`)
+  }
+}
+
+export function extractFolderPaths(nodes: InvoiceTreeNode[], out: string[] = []): string[] {
+  for (const n of nodes) {
+    if (n.type === 'folder') {
+      out.push(n.path)
+      if (n.children) extractFolderPaths(n.children, out)
+    }
+  }
+  return out
+}
