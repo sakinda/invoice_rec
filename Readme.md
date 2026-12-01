@@ -1,111 +1,191 @@
-# 智能发票解析归档 Web App 开发需求文档 (V1.0)
+# 智能发票解析归档与云端看板 (Invoice Rec AI)
 
-## 1. 项目概述
-本项目是一个基于 Vue 3 开发的**纯前端、无后端**个人财务管理工具。旨在解决扫描件（多页 PDF/图片）中发票混杂的问题。通过浏览器直接读取 iCloud 文件夹，利用 **Gemini 2.5 flash lite API** 或者 **Gemini 3 flash preview API** 的多模态能力进行语义识别，实现自动拆分、精准提取、自动重命名及 Excel 报表汇总。
+基于 **Vue 3 + TypeScript + Tailwind CSS + Element Plus + Vercel Serverless + Cloudflare R2** 构建的个人财务发票全流程工具。  
+支持在 PC / Mac / iOS 浏览器中完成 **多页 PDF 拆分 → Gemini 3.x 多模态语义识别 → 自动重命名与 Excel 汇总 → 一键直存 Cloudflare R2 → Mac 后台自动双向同步至 iCloud → 多端发票查看看板** 的完整闭环。
 
-* **核心目标**：数据零落地、隐私安全、全流程自动化。
-* **适用平台**：PC/Mac 浏览器、iOS Safari (支持 PWA 模式)。
-
----
-
-## 2. 技术架构与库选型
-* **前端框架**: Vue 3 (Vite) + Tailwind CSS + Element Plus。
-* **PDF 解析/预览**: `pdf.js` (渲染缩略图至 Canvas)。
-* **PDF 物理操作**: `pdf-lib` (在内存中执行页面的提取、合并与保存)。
-* **AI 逻辑**: `@google/generative-ai` (Gemini API 官方 SDK)。
-* **拖拽交互**: `SortableJS` (处理页面顺序调整)。
-* **文件导出**: `JSZip` (生成 ZIP 包) + `xlsx` (SheetJS，生成 Excel 报表)。
+线上地址：<https://invoice-rec.vercel.app/>
 
 ---
 
-## 3. 核心功能与逻辑流
+## 一、核心功能概览
 
-### 3.1 初始设置 (Settings)
-* **API Key 存储**: 提供 API Key 输入框，持久化存储于浏览器 `localStorage`。
-* **多组API Key 轮替**: 允许用户输入多个 API Key，多个 API Key之间用逗号分隔，系统会自动轮替使用。
-* **默认提示词**: 提供一个默认的 Prompt 模板，用户可以**修改发给 Gemini 的 Prompt 模板**。
-默认提示词：
+### 1. PDF 预处理与拆分
+- 支持导入包含多张发票的合并扫描件 PDF，使用 `pdf.js` 渲染缩略图。
+- 支持页间「剪断/合并」逻辑分组、标记忽略页、拖拽调整顺序，并由 `pdf-lib` 在浏览器内存中无损拆分。
+
+### 2. Gemini 3.x 多模态语义识别与提速
+- **支持模型**：
+  - `⚡ gemini-3.5-flash-lite`（默认首选，500 RPD 高吞吐极速）
+  - `🍃 gemini-3.1-flash-lite`（高频低成本）
+  - `🌟 gemini-3.8-flash`（深度推理，已开启 `LOW` 思考级别降低首字延迟与 90s 超时防护）
+- **多 API Key 轮替**：支持英文逗号分隔填入多个 Key，遇 429 自动冷却并切换下一个 Key。
+- **自定义并发识别数量**：在「设置」中可调 `1 ~ 10` 并发（Worker Pool 调度），批量识别效率成倍提升。
+- **多候选备选方案**：公司名、用途、精简用途均提供最多 5 个 AI 备选方案下拉点选。
+- **精简用途（`purpose_short`）48 字符上限与超限协商**：超出 48 字符绝不静默截断，自动弹出协商修改方案（含 AI 一键浓缩）；输入框聚焦时自动展开全文方便编辑。
+- **AI 经验规则沉淀**：手动修正的字段可一键沉淀为公司级经验规则，支持多端导入审查与防覆盖合并。
+
+### 3. 命名导出与一键直存 Cloudflare R2
+- **重命名模板**：支持拖拽调整字段顺序、切换分隔符（空格 / 下划线，持久化至 `localStorage`，首次默认空格）；发票号自动包裹中括号 `[ ]`（如 `Facture(Richelieu) La Fourchett 2026-08-11 [fr-I-000724922] 订位 2026-07 672.01 EUROS.pdf`）。
+- **9 列 Excel 汇总表**：包含项目分类、公司名称、发票日期、发票号&精简用途、总金额、货币单位（`EUR` 自动转 `EUROS`）、TVA、完整 PDF 文件名（第 8 列与导出的 PDF 完全一致）、完整用途（第 9 列）。
+- **一键直存 Cloudflare R2**：识别完成后，在导出区点击 **「☁️ 保存到 Cloudflare R2」**，选择已有目录或新建子目录（默认按发票日期智能推荐如 `发票 2026-12`），勾选 PDF 与 Excel 即可通过预签名 `PUT` 链接直传云端。
+
+### 4. 多端发票查看看板（PC 分屏 / iOS 移动端抽屉）
+- **访问保护**：通过 Vercel 环境变量 `DASHBOARD_PASSWORD` 鉴权，首次输入后记忆在本机浏览器，支持随时点击「锁定」退出。
+- **目录浏览**：按 iCloud 原生目录结构树状展示（年份目录按最新优先排列），支持 PDF / 图片 / Excel 徽标区分、实时文件名搜索过滤、全部展开/收起。
+- **PC 端**：左侧常驻目录树，右侧展示 PDF（默认浏览器原生阅读器，支持选字/打印，可随时切换 PDF.js）、图片或 Excel 下载卡片。
+- **移动端 / iOS 端**：未选发票时全屏展示目录；点开后主界面全屏展示内容（PDF 自动切换为内置 `pdf.js` 多页连续滚动 + 缩放控制，解决 iOS Safari 原生 `iframe` 无法翻页的痛点），左上角提供 **← 返回目录** 按钮，右侧提供 **☰ 目录** 按钮随时唤出左侧抽屉。
+
+### 5. 全局「大字体模式」
+- 在「设置」页新增 **界面字体大小** 选项（**默认字体** / **大字体模式**），即时生效并持久化至 `localStorage`，同步放大看板目录、处理表格、设置页与底部导航栏文字。
+
+---
+
+## 二、如何设置 Cloudflare R2 与 Vercel 环境变量
+
+### 1. 创建私有 R2 存储桶
+1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/) → 进入左侧 **R2 Object Storage（对象存储）**。
+2. 点击 **Create bucket**，名称填 `invoices`（位置选 Automatic 或 WEUR，存储类保持 Standard）。
+3. ⚠️ **不要开启** 公共开发 URL（保持存储桶完全私有）。
+
+### 2. 配置存储桶 CORS 策略（必须包含 `PUT`）
+进入 `invoices` 存储桶 → **Settings（设置）** → **CORS Policy** → 编辑并粘贴以下 JSON（`GET/HEAD` 供 iOS PDF.js 预览，`PUT` 供网页直传发票）：
+```json
+[
+  {
+    "AllowedOrigins": [
+      "https://invoice-rec.vercel.app",
+      "http://localhost:5173"
+    ],
+    "AllowedMethods": [
+      "GET",
+      "HEAD",
+      "PUT"
+    ],
+    "AllowedHeaders": [
+      "*"
+    ],
+    "ExposeHeaders": [
+      "ETag",
+      "Content-Length",
+      "Content-Type",
+      "Accept-Ranges",
+      "Content-Range"
+    ],
+    "MaxAgeSeconds": 3600
+  }
+]
 ```
-你是一个专业的跨国财务审计与数据提取专家。
-请仔细分析我提供的发票文件（图片或PDF），并严格按照以下规则提取信息。
 
-【提取字段与处理规则】
-1. company_name (公司名称): 提取开具发票的销售方主体名称。必须去除多余的空格和换行符。
-2. date (发票日期): 统一格式化为 "YYYY-MM-DD"。如果原日期是其他格式（如 DD/MM/YYYY 或拼写出的月份），请务必转换。
-3. invoice_no (发票号): 完整保留原文的发票号码，包括任何字母前缀和连字符（如 FR-2024-001），不可擅自改写或缩减。
-4. purpose (发票用途): 提取购买的商品主体名称和数量。
-   - 如果原文是法语或其他外语，请准确翻译成尽量精简的中文。
-   - 格式必须严格统一为：“商品名称 x数量”（例如：“木质A4夹板夹 x6”）。
-   - 如果一张发票包含多个不同的商品，请用逗号将它们连接起来。
-5. tva (TVA增值税): 仅提取增值税金额。只保留纯数字和对应的小数点，绝对不要带税率百分比，也不要带货币符号（例如正确格式为 "6.30"）。如果没有列出税额，请返回 "0.00"。
-6. total_amount (总金额): 仅提取发票的总金额（含税金额）。只保留纯数字和对应的小数点，绝对不要带货币符号（例如正确格式为 "37.78"）。
-7. currency (货币单位): 识别发票使用的货币，并返回标准的三个字母代码（如 "EUR", "USD", "CNY" 等）。
+### 3. 创建 R2 API 令牌（S3 兼容凭证）
+1. 回到 **R2 概览页** → **Manage R2 API Tokens** → **Create Account API Token**。
+2. 权限选择 **「对象读和写」**，指定存储桶选择 **「仅应用于特定存储桶 → `invoices`」**，TTL 选 **「永久」**，IP 筛选留空。
+3. 创建后妥善保存页面下半部分 **「为 S3 客户端使用以下凭据」** 中的 3 项信息（仅显示一次）：
+   - **Access Key ID（访问密钥 ID）**
+   - **Secret Access Key（机密访问密钥）**
+   - **Endpoint（终结点）**：`https://<32位ACCOUNT_ID>.r2.cloudflarestorage.com`
 
-【输出格式强制要求】
-- 你的回答必须且只能是一个合法的 JSON 对象。
-- 绝对不要在 JSON 外面包裹任何 Markdown 标记（例如不要输出 ```json 和 ```）。
-- 绝对不要输出任何额外的解释、问候或分析过程。
+### 4. 在 Vercel 配置 5 个环境变量
+进入 Vercel 控制台 → 选中本项目 → **Settings → Environment Variables**，添加以下 5 项（勾选 Production & Preview）：
 
-必须严格遵守以下 JSON 结构返回：
+| Variable Name（变量名） | 说明 |
+| :--- | :--- |
+| `R2_ACCOUNT_ID` | 终结点中 `https://` 与 `.r2.cloudflarestorage.com` 中间的 **32 位字符** |
+| `R2_ACCESS_KEY_ID` | R2 访问密钥 ID |
+| `R2_SECRET_ACCESS_KEY` | R2 机密访问密钥 |
+| `R2_BUCKET_NAME` | 存储桶名称（如 `invoices`） |
+| `DASHBOARD_PASSWORD` | 你自定义的发票看板与云端上传访问口令 |
+
+> ⚠️ 添加或修改环境变量后，请到 **Deployments** 页面对最新一次部署点 **`···` → Redeploy** 使其生效。
+
+---
+
+## 三、Mac 端 iCloud ↔ Cloudflare R2 智能双向同步
+
+Mac 端同步脚本（`scripts/sync-icloud-r2.mjs`）直接复用项目内置的 Node.js 与 `@aws-sdk/client-s3`，无需额外安装第三方同步软件，并具备以下特性：
+- **智能双向同步**：通过本机状态快照 `~/.config/invoice-rec/sync-state.json` 区分变更来源：
+  - **网页刚存入 R2 的新发票/Excel** → 自动下载到本地 `/Users/user/Library/Mobile Documents/com~apple~CloudDocs/发票` 对应目录（自动创建子文件夹，随后自动同步到 iPhone/iPad）；
+  - **本地新增/修改的文件** → 自动增量上传至 R2；
+  - **本地主动删除的旧文件** → 仅清理此前已同步过的旧副本，**绝不误删网页刚保存的新发票**。
+- **iCloud 仅云端文件省硬盘机制**：针对 macOS iCloud「优化储存空间」中仅存云端（`dataless`，占 0 磁盘块）的历史文件，上传前自动调用 `brctl download` 临时下载，上传 R2 后立即在 `finally` 中调用 `brctl evict` 释放回云端，不额外占用 Mac 硬盘；已同步且大小一致的云端文件后续直接跳过，不会重复下载。
+- **单实例进程锁**：自动防止定时任务重叠执行。
+
+### 1. 配置本机私有 R2 凭证
+在 Mac 本机创建 `~/.config/invoice-rec/r2.json`（权限设为 `600`，仅本机可读，切勿提交到 Git）：
+```json
 {
-  "company_name": "",
-  "date": "",
-  "invoice_no": "",
-  "purpose": "",
-  "tva": "",
-  "total_amount": "",
-  "currency": ""
+  "endpoint": "https://<32位ACCOUNT_ID>.r2.cloudflarestorage.com",
+  "accessKeyId": "<你的 Access Key ID>",
+  "secretAccessKey": "<你的 Secret Access Key>",
+  "bucketName": "invoices"
 }
 ```
-* **重命名规则**: 预设变量（如 `{date}_{company}_{amount}.pdf`）。
 
-### 3.2 PDF 预处理器 (PDF Splitter) —— **核心逻辑**
-处理“一个 PDF 包含多份发票”的情况：
-1.  **逻辑分组机制**:
-    * 系统维护一个二维数组 `groups: number[][]`。
-    * 初始状态：`[[0, 1, 2...n]]`（所有页码在一个组）。
-2.  **交互设计**:
-    * **缝合/剪断**: 在缩略图之间提供“🔗/✂️”按钮。点击“✂️”将数组切分为两个独立子数组；点击“🔗”合并。
-    * **垃圾桶**: 标记“忽略”的页码不进入最终生成名单。
-    * **排序**: 支持拖拽缩略图改变页码顺序。
-3.  **生成执行**: 点击确认后，`pdf-lib` 根据 `groups` 的索引从原始 Blob 中抽取页面，生成多份单发票 PDF。
+### 2. 安装 / 卸载每 5 分钟后台定时任务（macOS `launchd`）
+```bash
+# 安装并启动后台定时同步（每 300 秒执行一次）
+bash scripts/install-r2-sync-agent.sh
 
-### 3.3 Gemini API 语义提取
-* **多模态输入**: 直接将拆分后的单份 PDF 转换为 Base64 发送。
-* **数据结构**: 强制要求返回 JSON 对象，包含：`company_name`, `date`, `invoice_no`, `purpose` (法语翻中文+精简), `tva`, `total_amount`, `currency`。
+# 手动立即执行一次同步
+node scripts/sync-icloud-r2.mjs
 
----
-
-## 4. 数据导出规范 (Excel 8 列规则)
-
-最终生成的 Excel 报表必须严格遵循以下映射逻辑：
-
-| 列号 | 字段名称 | 逻辑与示例 |
-| :--- | :--- | :--- |
-| **1** | 项目分类 | 默认值：`Facture(Richelieu)` |
-| **2** | 公司名称 | 提取的主体名称，去除换行 |
-| **3** | 发票日期 | 统一格式：`yyyy-mm-dd` |
-| **4** | 发票号及用途 | 格式：`{发票号} {精简用途}` (例如：`INV123 键盘 x1`) |
-| **5** | 总金额 | 仅保留数字 (例如：`88.05`) |
-| **6** | 货币单位 | 如果为 `EUR` 则显示 `EUROS`；其余显示代码 |
-| **7** | TVA 金额 | 仅保留数字 (例如：`14.68`) |
-| **8** | **合并信息** | **直接拼接 1-7 列内容，中间以空格分隔** |
-
----
-
-## 5. 部署与 iOS 适配
-* **iCloud 访问**: 通过 `<input type="file" multiple>` 触发 iOS 原生文件选择器。
-* **PWA**: 配置 `manifest.json`，支持“添加到主屏幕”以实现全屏沉浸体验。
-
----
-
-为了确保您在开发过程中能够准确实现**PDF 逻辑分组**和**Excel 第 8 列的自动拼接**，我准备了一个交互式演示工具。您可以尝试调整页面连接状态，并观察数据是如何按规则合并的。
-
-```json?chameleon
-{"component":"LlmGeneratedComponent","props":{"height":"750px","prompt":"创建一个名为‘发票处理系统逻辑模拟器’的工具。界面包含：\n\n1. PDF 页面逻辑分组 (Logic Grouping):\n   - 用 6 个方块代表发票页面 (Page 1-6)。\n   - 在方块之间放置‘链接/断开’开关按钮。状态为‘断开’时，两组页面在视觉上分开。\n   - 实时显示后台逻辑数组 (例如: [[1,2], [3], [4,5,6]])。\n   - 增加‘删除’小图标，点击后页面变灰代表进入垃圾桶。\n\n2. 数据清洗与 Excel 拼接模拟 (Data Processing):\n   - 输入框：公司名称、日期、发票号、用途(法语)、金额、TVA、货币。\n   - 翻译模拟：将法语用途输入自动显示为中文精简版（模拟AI）。\n   - 实时结果：展示按‘8列规则’生成的 Excel 第 8 列合并字符串。\n\n3. 交互逻辑：\n   - 布局清晰，上部为 PDF 逻辑控制，下部为数据合并预览。\n   - 提示文字全部使用中文。货币选择 EUR 时，第 8 列拼接结果中需显示为 EUROS。","id":"im_42d19be1b497de77"}}
+# 卸载后台定时任务
+bash scripts/install-r2-sync-agent.sh --uninstall
 ```
 
-### 下一步操作建议：
-1.  **分片上传**: 对于超过 10 页的大 PDF，建议先加载第一页缩略图。
-2.  **错误处理**: 在 `JSON.parse` Gemini 的返回结果前，先用正则过滤掉可能存在的 Markdown 代码块标签。
-3.  **安全性**: 在 EC2 部署时，确保 Nginx 的 `client_max_body_size` 足够大（建议 50M），因为高质量扫描件体积较大。
+---
+
+## 四、如何设置开启 / 关闭文件上传（省流量模式）
+
+当你使用**手机热点 / 移动流量**上网时，可以随时一键暂停同步；即使同步正在进行中，暂停后也会在当前文件处理完毕后**立即安全刹停**并回收已临时下载的云端文件，绝不偷跑流量。
+
+### 方式 1：双击 macOS 原生弹窗开关（推荐）
+在 Finder 中双击项目目录下的：
+```text
+scripts/切换发票云同步.command
+```
+弹出 macOS 原生对话框，显示当前状态（`🟢 自动上传已开启` 或 `⏸️ 已暂停上传`），点击按钮即可一键切换（可右键制作替身放到桌面或程序坞）。
+
+### 方式 2：终端命令控制
+```bash
+# 立即暂停上传（省流量模式，生成 ~/.config/invoice-rec/sync.paused）
+bash scripts/r2-sync-control.sh pause
+
+# 恢复自动上传（并立即触发一次双向增量同步）
+bash scripts/r2-sync-control.sh resume
+
+# 一键切换开启/暂停状态
+bash scripts/r2-sync-control.sh toggle
+
+# 查看当前开关状态与最近同步日志
+bash scripts/r2-sync-control.sh status
+```
+
+---
+
+## 五、查看同步日志、实时进度与云端回收数量
+
+```bash
+# 实时查看上传/下载进度、已释放回云端（brctl evict）数量与跳过统计
+tail -f ~/Library/Logs/invoice-r2-sync.log
+```
+
+日志中会清晰展示每轮双向同步的：
+- `下载 X 个`（网页刚存入 R2 并拉回本地 iCloud 的文件数）
+- `上传 Y 个（已释放回云端 Z 个）`（本地同步到 R2 的文件数及通过 `brctl evict` 释放磁盘空间的数量）
+- `清理`、`未变更`、`失败/暂跳过` 统计
+
+---
+
+## 六、本地开发与安全约定
+
+### 本地开发命令
+```bash
+npm install
+npm run dev        # 启动本地开发服务器
+npm run typecheck  # TypeScript 类型检查（vue-tsc）
+npm run build      # 生产环境打包
+```
+
+### 安全与隐私约定
+- **零密钥硬编码**：Gemini API Key 仅存放在浏览器 `localStorage`；Cloudflare R2 密钥仅存放在 Vercel 环境变量与 Mac 本机 `~/.config/invoice-rec/r2.json`（权限 `600`）。
+- **Git 忽略保护**：`.gitignore` 已屏蔽 `cloudflare_token`、`.env`、`.env.*`、`.DS_Store` 等本地敏感/系统文件。
