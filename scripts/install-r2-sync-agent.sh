@@ -2,12 +2,11 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SYNC_SCRIPT="$SCRIPT_DIR/sync-icloud-r2.sh"
+NODE_BIN="$(command -v node || echo /opt/homebrew/bin/node)"
+SYNC_SCRIPT="$SCRIPT_DIR/sync-icloud-r2.mjs"
 LABEL="com.invoicerec.r2sync"
 PLIST_PATH="$HOME/Library/LaunchAgents/${LABEL}.plist"
 LOG_PATH="$HOME/Library/Logs/invoice-r2-sync.log"
-BUCKET_NAME="${R2_BUCKET_NAME:-invoices}"
-REMOTE_NAME="${RCLONE_REMOTE:-r2}"
 INTERVAL_SECONDS="${SYNC_INTERVAL_SECONDS:-300}"
 
 if [[ "${1:-}" == "--uninstall" ]]; then
@@ -30,17 +29,12 @@ cat > "$PLIST_PATH" <<EOF
 
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/bash</string>
+    <string>${NODE_BIN}</string>
     <string>${SYNC_SCRIPT}</string>
   </array>
 
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>RCLONE_REMOTE</key>
-    <string>${REMOTE_NAME}</string>
-    <key>R2_BUCKET_NAME</key>
-    <string>${BUCKET_NAME}</string>
-  </dict>
+  <key>WorkingDirectory</key>
+  <string>$(cd "$SCRIPT_DIR/.." && pwd)</string>
 
   <key>RunAtLoad</key>
   <true/>
