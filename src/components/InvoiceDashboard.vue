@@ -52,21 +52,30 @@
     >
       <!-- PC 左侧常驻目录栏 -->
       <div class="w-[340px] lg:w-[390px] shrink-0 flex flex-col bg-white border border-[color:var(--rf-border)] rounded-[12px] shadow-[var(--rf-shadow-card)] overflow-hidden">
-        <div class="px-4 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-wrap shrink-0">
-          <div class="flex items-center gap-2 min-w-0">
+        <div class="px-3.5 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-nowrap shrink-0">
+          <div class="flex items-center gap-1.5 min-w-0">
             <span class="font-semibold text-base truncate">发票目录</span>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium tabular-nums shrink-0">
-              {{ totalFiles }} 个文件
+            <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium tabular-nums shrink-0 whitespace-nowrap">
+              {{ totalFiles }} 个
             </span>
           </div>
-          <div class="flex items-center gap-1 flex-wrap shrink-0">
-            <el-button size="small" class="!ml-0" :type="reverseOrder ? 'primary' : 'default'" :plain="reverseOrder" @click="toggleSortOrder">
-              排序{{ reverseOrder ? ' ↑' : ' ↓' }}
+          <div class="flex items-center gap-1 shrink-0 flex-nowrap">
+            <el-button size="small" class="!ml-0 !px-2.5" :type="reverseOrder ? 'primary' : 'default'" :plain="reverseOrder" @click="toggleSortOrder">
+              排序{{ reverseOrder ? '↑' : '↓' }}
             </el-button>
-            <el-button size="small" class="!ml-0" @click="collapseAll">收起</el-button>
-            <el-button size="small" class="!ml-0" @click="mergerVisible = true">合并Excel</el-button>
-            <el-button size="small" class="!ml-0" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
-            <el-button size="small" class="!ml-0" @click="logout">锁定</el-button>
+            <el-button size="small" class="!ml-0 !px-2.5" @click="collapseAll">收起</el-button>
+            <el-dropdown trigger="click" @command="onHeaderCommand">
+              <el-button size="small" class="!ml-0 !px-2" :loading="loadingTree" aria-label="更多操作">
+                ⋯
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="merge">📊 合并 Excel</el-dropdown-item>
+                  <el-dropdown-item command="refresh">🔄 刷新目录</el-dropdown-item>
+                  <el-dropdown-item divided command="logout">🔒 锁定看板</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
         </div>
 
@@ -215,21 +224,30 @@
         v-if="!selectedFile"
         class="bg-white border border-[color:var(--rf-border)] rounded-[12px] shadow-[var(--rf-shadow-card)] overflow-hidden"
       >
-        <div class="px-3.5 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex items-center gap-2 min-w-0">
+        <div class="px-3.5 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-nowrap">
+          <div class="flex items-center gap-1.5 min-w-0">
             <span class="font-semibold text-base truncate">发票目录</span>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium tabular-nums shrink-0">
+            <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium tabular-nums shrink-0 whitespace-nowrap">
               {{ totalFiles }} 个
             </span>
           </div>
-          <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+          <div class="flex items-center gap-1 shrink-0 flex-nowrap">
             <el-button size="small" class="!ml-0 !px-2.5" :type="reverseOrder ? 'primary' : 'default'" :plain="reverseOrder" @click="toggleSortOrder">
-              排序{{ reverseOrder ? ' ↑' : ' ↓' }}
+              排序{{ reverseOrder ? '↑' : '↓' }}
             </el-button>
             <el-button size="small" class="!ml-0 !px-2.5" @click="collapseAll">收起</el-button>
-            <el-button size="small" class="!ml-0 !px-2.5" @click="mergerVisible = true">合并</el-button>
-            <el-button size="small" class="!ml-0 !px-2.5" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
-            <el-button size="small" class="!ml-0 !px-2.5" @click="logout">锁定</el-button>
+            <el-dropdown trigger="click" @command="onHeaderCommand">
+              <el-button size="small" class="!ml-0 !px-2" :loading="loadingTree" aria-label="更多操作">
+                ⋯
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="merge">📊 合并 Excel</el-dropdown-item>
+                  <el-dropdown-item command="refresh">🔄 刷新目录</el-dropdown-item>
+                  <el-dropdown-item divided command="logout">🔒 锁定看板</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
         </div>
 
@@ -560,6 +578,16 @@ function filterNodes(nodes: InvoiceTreeNode[], query: string): InvoiceTreeNode[]
 
 function toggleSortOrder() {
   reverseOrder.value = !reverseOrder.value
+}
+
+function onHeaderCommand(cmd: string) {
+  if (cmd === 'merge') {
+    mergerVisible.value = true
+  } else if (cmd === 'refresh') {
+    loadTree(true)
+  } else if (cmd === 'logout') {
+    logout()
+  }
 }
 
 function reverseTreeOrder(nodes: InvoiceTreeNode[]): InvoiceTreeNode[] {
