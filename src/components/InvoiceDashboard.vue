@@ -60,6 +60,9 @@
             </span>
           </div>
           <div class="flex items-center gap-1 flex-wrap shrink-0">
+            <el-button size="small" class="!ml-0" :type="reverseOrder ? 'primary' : 'default'" :plain="reverseOrder" @click="toggleSortOrder">
+              排序{{ reverseOrder ? ' ↑' : ' ↓' }}
+            </el-button>
             <el-button size="small" class="!ml-0" @click="collapseAll">收起</el-button>
             <el-button size="small" class="!ml-0" @click="mergerVisible = true">合并Excel</el-button>
             <el-button size="small" class="!ml-0" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
@@ -220,6 +223,9 @@
             </span>
           </div>
           <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+            <el-button size="small" class="!ml-0 !px-2.5" :type="reverseOrder ? 'primary' : 'default'" :plain="reverseOrder" @click="toggleSortOrder">
+              排序{{ reverseOrder ? ' ↑' : ' ↓' }}
+            </el-button>
             <el-button size="small" class="!ml-0 !px-2.5" @click="collapseAll">收起</el-button>
             <el-button size="small" class="!ml-0 !px-2.5" @click="mergerVisible = true">合并</el-button>
             <el-button size="small" class="!ml-0 !px-2.5" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
@@ -376,8 +382,11 @@
               placeholder="搜索文件名..."
               class="flex-1 min-w-0"
             />
-            <el-button size="small" class="!ml-0 !px-2.5 shrink-0" @click="collapseAll">收起</el-button>
-            <el-button size="small" class="!ml-0 !px-2.5 shrink-0" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
+            <el-button size="small" class="!ml-0 !px-2 shrink-0" :type="reverseOrder ? 'primary' : 'default'" :plain="reverseOrder" @click="toggleSortOrder">
+              排序
+            </el-button>
+            <el-button size="small" class="!ml-0 !px-2 shrink-0" @click="collapseAll">收起</el-button>
+            <el-button size="small" class="!ml-0 !px-2 shrink-0" :loading="loadingTree" @click="loadTree(true)">刷新</el-button>
           </div>
 
           <div class="flex-1 overflow-y-auto">
@@ -457,6 +466,7 @@ const downloading = ref(false)
 const pcPdfMode = ref<'native' | 'pdfjs'>('native')
 const drawerVisible = ref(false)
 const mergerVisible = ref(false)
+const reverseOrder = ref(false)
 
 // 响应式屏幕断点检测（< 768px 切换为移动端抽屉交互）
 const isMobile = ref(false)
@@ -548,10 +558,26 @@ function filterNodes(nodes: InvoiceTreeNode[], query: string): InvoiceTreeNode[]
   return out
 }
 
+function toggleSortOrder() {
+  reverseOrder.value = !reverseOrder.value
+}
+
+function reverseTreeOrder(nodes: InvoiceTreeNode[]): InvoiceTreeNode[] {
+  const folders = nodes
+    .filter(n => n.type === 'folder')
+    .reverse()
+    .map(n => ({
+      ...n,
+      children: n.children ? reverseTreeOrder(n.children) : undefined
+    }))
+  const files = nodes.filter(n => n.type === 'file').reverse()
+  return [...folders, ...files]
+}
+
 const filteredTree = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return tree.value
-  return filterNodes(tree.value, q)
+  const base = q ? filterNodes(tree.value, q) : tree.value
+  return reverseOrder.value ? reverseTreeOrder(base) : base
 })
 
 async function loadTree(showToast = false) {
