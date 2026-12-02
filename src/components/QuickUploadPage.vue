@@ -101,6 +101,14 @@
           />
           <el-button type="primary" size="small" @click="confirmFolder">确定</el-button>
         </div>
+
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium text-blue-600 hover:bg-blue-50 active:scale-95 transition-all"
+          @click="openFolderViewer"
+        >
+          <span>📂 查看「{{ normalizedFolder || '上传' }}」文件夹</span>
+        </button>
       </div>
 
       <!-- 上传进度条 -->
@@ -156,6 +164,113 @@
         </div>
       </div>
     </div>
+
+    <!-- 查看「上传」文件夹内容弹窗 -->
+    <el-dialog
+      v-model="viewerVisible"
+      :title="`📂 ${normalizedFolder || '上传'} 文件夹`"
+      width="min(720px, 95vw)"
+      @closed="closePreview"
+    >
+      <div class="flex flex-col gap-3">
+        <!-- 文件列表视图 -->
+        <template v-if="!previewNode">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs text-[color:var(--rf-text-muted)]">
+              共 {{ folderFiles.length }} 个文件（按最新上传优先）
+            </span>
+            <el-button size="small" :loading="loadingFolder" @click="loadFolderFiles">刷新</el-button>
+          </div>
+
+          <el-alert
+            v-if="folderError"
+            :title="folderError"
+            type="error"
+            show-icon
+            :closable="false"
+          />
+
+          <div class="max-h-[55vh] overflow-y-auto border border-[color:var(--rf-border)] rounded-xl bg-white divide-y divide-slate-100">
+            <div v-if="loadingFolder && folderFiles.length === 0" class="py-12 text-center text-sm text-[color:var(--rf-text-muted)]">
+              正在加载「{{ normalizedFolder || '上传' }}」目录...
+            </div>
+            <div v-else-if="folderFiles.length === 0" class="py-12 px-4 text-center text-sm text-[color:var(--rf-text-muted)]">
+              该文件夹中暂无文件
+            </div>
+            <button
+              v-for="file in folderFiles"
+              :key="file.path"
+              type="button"
+              class="w-full px-3.5 py-3 flex items-center gap-2.5 text-left hover:bg-[color:var(--rf-surface)] active:bg-slate-100 transition-colors"
+              @click="openFilePreview(file)"
+            >
+              <span
+                class="shrink-0 inline-flex items-center justify-center rounded px-1.5 py-0.5 text-[11px] font-bold uppercase"
+                :class="fileBadgeClass(file.ext)"
+              >
+                {{ fileBadgeText(file.ext) }}
+              </span>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-medium text-[color:var(--rf-text)] break-words line-clamp-2">
+                  {{ file.name }}
+                </div>
+                <div class="text-xs text-[color:var(--rf-text-muted)] mt-0.5 flex items-center gap-2 flex-wrap">
+                  <span v-if="file.size">{{ formatFileSize(file.size) }}</span>
+                  <span v-if="file.lastModified">{{ formatDateTime(file.lastModified) }}</span>
+                </div>
+              </div>
+              <span class="shrink-0 text-xs text-blue-600 font-medium">查看 ›</span>
+            </button>
+          </div>
+        </template>
+
+        <!-- 单文件预览视图 -->
+        <template v-else>
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <el-button size="small" @click="closePreview">← 返回列表</el-button>
+            <div class="flex items-center gap-1.5">
+              <el-button size="small" :disabled="!previewUrl" @click="openPreviewExternal">新窗口打开</el-button>
+              <el-button type="primary" size="small" :loading="downloadingPreview" @click="downloadPreviewFile">
+                下载
+              </el-button>
+            </div>
+          </div>
+
+          <div class="text-sm font-semibold text-[color:var(--rf-text)] break-words">
+            {{ previewNode.name }}
+          </div>
+
+          <div class="h-[58vh] min-h-[340px] rounded-xl overflow-hidden border border-[color:var(--rf-border)] bg-slate-100 flex flex-col">
+            <div v-if="loadingPreview" class="flex-1 flex items-center justify-center text-sm text-[color:var(--rf-text-muted)]">
+              正在加载预览...
+            </div>
+            <div v-else-if="previewError" class="flex-1 flex flex-col items-center justify-center p-4 text-center gap-2">
+              <div class="text-sm text-red-600">{{ previewError }}</div>
+              <el-button size="small" type="primary" @click="openFilePreview(previewNode)">重试</el-button>
+            </div>
+            <template v-else-if="previewUrl">
+              <PdfCanvasViewer
+                v-if="getFileCategory(previewNode.ext) === 'pdf'"
+                :url="previewUrl"
+                @open-external="openPreviewExternal"
+              />
+              <div
+                v-else-if="getFileCategory(previewNode.ext) === 'image'"
+                class="flex-1 overflow-auto p-3 flex items-center justify-center"
+              >
+                <img :src="previewUrl" :alt="previewNode.name" class="max-w-full max-h-full object-contain rounded bg-white shadow" />
+              </div>
+              <div v-else class="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
+                <div class="text-sm text-[color:var(--rf-text-muted)]">该文件类型暂不支持在线预览</div>
+                <el-button type="primary" :loading="downloadingPreview" @click="downloadPreviewFile">
+                  下载该文件
+                </el-button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -169,9 +284,16 @@ import {
 } from '../lib/storage'
 import {
   DashboardApiError,
+  fetchInvoiceFileUrl,
+  fetchInvoiceTree,
+  formatDateTime,
+  formatFileSize,
+  getFileCategory,
   requestUploadUrls,
-  uploadBlobToR2
+  uploadBlobToR2,
+  type InvoiceTreeNode
 } from '../lib/dashboard'
+import PdfCanvasViewer from './PdfCanvasViewer.vue'
 
 type QueueStatus = 'pending' | 'uploading' | 'done' | 'error'
 
@@ -196,6 +318,18 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const queue = ref<UploadQueueItem[]>([])
 const uploading = ref(false)
 const uploadError = ref('')
+
+// 查看「上传」文件夹弹窗状态
+const viewerVisible = ref(false)
+const loadingFolder = ref(false)
+const folderError = ref('')
+const folderFiles = ref<InvoiceTreeNode[]>([])
+
+const previewNode = ref<InvoiceTreeNode | null>(null)
+const previewUrl = ref('')
+const loadingPreview = ref(false)
+const previewError = ref('')
+const downloadingPreview = ref(false)
 
 const normalizedFolder = computed(() =>
   targetFolder.value
@@ -347,6 +481,125 @@ async function onFilesPicked(ev: Event) {
     }
   } finally {
     uploading.value = false
+  }
+}
+
+function collectFilesUnderFolder(nodes: InvoiceTreeNode[], folderPath: string): InvoiceTreeNode[] {
+  const out: InvoiceTreeNode[] = []
+  const prefix = folderPath ? `${folderPath}/` : ''
+  function walk(list: InvoiceTreeNode[]) {
+    for (const n of list) {
+      if (n.type === 'file') {
+        if (!prefix || n.path.startsWith(prefix)) {
+          out.push(n)
+        }
+      } else if (n.children) {
+        walk(n.children)
+      }
+    }
+  }
+  walk(nodes)
+  // 按最后修改/上传时间倒序（最新在前）
+  out.sort((a, b) => {
+    const ta = a.lastModified ? new Date(a.lastModified).getTime() : 0
+    const tb = b.lastModified ? new Date(b.lastModified).getTime() : 0
+    if (tb !== ta) return tb - ta
+    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
+  })
+  return out
+}
+
+function fileBadgeText(ext?: string): string {
+  const c = getFileCategory(ext)
+  if (c === 'pdf') return 'PDF'
+  if (c === 'image') return 'IMG'
+  if (c === 'excel') return 'XLS'
+  return (ext || 'FILE').slice(0, 4)
+}
+
+function fileBadgeClass(ext?: string): string {
+  const c = getFileCategory(ext)
+  if (c === 'pdf') return 'bg-red-100 text-red-700'
+  if (c === 'image') return 'bg-sky-100 text-sky-700'
+  if (c === 'excel') return 'bg-emerald-100 text-emerald-700'
+  return 'bg-slate-200 text-slate-700'
+}
+
+async function loadFolderFiles() {
+  loadingFolder.value = true
+  folderError.value = ''
+  try {
+    const res = await fetchInvoiceTree(password.value)
+    const folder = normalizedFolder.value || '上传'
+    folderFiles.value = collectFilesUnderFolder(res.tree, folder)
+  } catch (err: any) {
+    if (err instanceof DashboardApiError && err.status === 401) {
+      clearDashboardPassword()
+      password.value = ''
+      viewerVisible.value = false
+      authError.value = '访问密码已失效，请重新输入'
+    } else {
+      folderError.value = err?.message || '读取文件夹内容失败'
+    }
+  } finally {
+    loadingFolder.value = false
+  }
+}
+
+async function openFolderViewer() {
+  previewNode.value = null
+  previewUrl.value = ''
+  previewError.value = ''
+  viewerVisible.value = true
+  await loadFolderFiles()
+}
+
+async function openFilePreview(file: InvoiceTreeNode) {
+  previewNode.value = file
+  previewUrl.value = ''
+  previewError.value = ''
+  loadingPreview.value = true
+  try {
+    const res = await fetchInvoiceFileUrl(password.value, file.path, false)
+    if (previewNode.value?.path === file.path) {
+      previewUrl.value = res.url
+    }
+  } catch (err: any) {
+    previewError.value = err?.message || '获取预览链接失败'
+  } finally {
+    if (previewNode.value?.path === file.path) {
+      loadingPreview.value = false
+    }
+  }
+}
+
+function closePreview() {
+  previewNode.value = null
+  previewUrl.value = ''
+  previewError.value = ''
+}
+
+function openPreviewExternal() {
+  if (!previewUrl.value) return
+  window.open(previewUrl.value, '_blank', 'noopener,noreferrer')
+}
+
+async function downloadPreviewFile() {
+  if (!previewNode.value) return
+  downloadingPreview.value = true
+  try {
+    const res = await fetchInvoiceFileUrl(password.value, previewNode.value.path, true)
+    const a = document.createElement('a')
+    a.href = res.url
+    a.download = res.filename
+    a.rel = 'noopener noreferrer'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  } catch (err: any) {
+    ElMessage.error(err?.message || '下载失败')
+  } finally {
+    downloadingPreview.value = false
   }
 }
 </script>
