@@ -73,8 +73,8 @@ function normalizeCandidates(primary: string, rawCandidates: any, maxLen = 5, it
 
 function buildGenerationConfig(modelId: GeminiModelId, baseConfig: Record<string, any> = {}) {
   const config: Record<string, any> = { ...baseConfig }
-  // 针对 gemini-3.8-flash 开启轻量低思考级别 (LOW)，大幅压低首字延迟 (TTFT) 并缩短生成时间，避免免费层超时中断
-  if (modelId === 'gemini-3.8-flash') {
+  // 针对 gemini-4-hydrogen 与 gemini-3.8-flash 开启轻量低思考级别 (LOW)，大幅压低首字延迟 (TTFT) 并缩短生成时间，避免免费层超时中断
+  if (modelId === 'gemini-4-hydrogen' || modelId === 'gemini-3.8-flash') {
     config.thinkingConfig = {
       thinkingLevel: 'LOW'
     }

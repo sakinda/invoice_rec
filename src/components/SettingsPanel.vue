@@ -13,6 +13,7 @@
           <div class="flex flex-col gap-4">
             <el-form-item label="模型">
               <el-select v-model="modelId" style="width: 100%">
+                <el-option label="🚀 gemini-4-hydrogen (最新 Gemini 4 代免费主力，已优化 LOW 思考延迟)" value="gemini-4-hydrogen" />
                 <el-option label="⚡ gemini-3.5-flash-lite (官方推荐首选，500 RPD 高吞吐极速)" value="gemini-3.5-flash-lite" />
                 <el-option label="🍃 gemini-3.1-flash-lite (高频低成本，500 RPD)" value="gemini-3.1-flash-lite" />
                 <el-option label="🌟 gemini-3.8-flash (深度推理，已优化 LOW 思考延迟，20 RPD)" value="gemini-3.8-flash" />

@@ -192,7 +192,14 @@ export function setRenameTemplate(v: string) {
 
 export function getModelId(): GeminiModelId {
   const v = (localStorage.getItem(K.modelId) ?? 'gemini-3.5-flash-lite') as GeminiModelId
-  if (v === 'gemini-3.5-flash-lite' || v === 'gemini-3.1-flash-lite' || v === 'gemini-3.8-flash') return v
+  if (
+    v === 'gemini-4-hydrogen' ||
+    v === 'gemini-3.5-flash-lite' ||
+    v === 'gemini-3.1-flash-lite' ||
+    v === 'gemini-3.8-flash'
+  ) {
+    return v
+  }
   return 'gemini-3.5-flash-lite'
 }
 
