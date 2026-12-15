@@ -222,3 +222,6 @@ npm run build      # 生产环境打包
 ### 安全与隐私约定
 - **零密钥硬编码**：Gemini API Key 仅存放在浏览器 `localStorage`；Cloudflare R2 密钥仅存放在 Vercel 环境变量与 Mac 本机 `~/.config/invoice-rec/r2.json`（权限 `600`）。
 - **Git 忽略保护**：`.gitignore` 已屏蔽 `cloudflare_token`、`.env`、`.env.*`、`.DS_Store` 等本地敏感/系统文件。
+
+### UI 设计规范
+- 后续开发新页面、弹窗与交互时，请统一遵循 [`docs/UI_DESIGN_GUIDE.md`](docs/UI_DESIGN_GUIDE.md)（极简无冗余文案、清晰字号、严格基线对齐、低饱和克制配色及 iOS 移动端零横向滚动规范）。
