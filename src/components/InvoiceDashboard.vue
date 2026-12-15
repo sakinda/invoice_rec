@@ -142,6 +142,14 @@
                 <el-radio-button label="native">原生阅读</el-radio-button>
                 <el-radio-button label="pdfjs">PDF.js</el-radio-button>
               </el-radio-group>
+              <el-button
+                v-if="selectedCategory === 'pdf'"
+                size="small"
+                :disabled="!previewUrl"
+                @click="compressVisible = true"
+              >
+                压缩 PDF
+              </el-button>
               <el-button size="small" :disabled="!previewUrl" @click="openExternal">新窗口打开</el-button>
               <el-button type="primary" size="small" :loading="downloading" @click="downloadCurrentFile">
                 下载原文件
@@ -298,25 +306,34 @@
         v-else
         class="bg-white border border-[color:var(--rf-border)] rounded-[12px] shadow-[var(--rf-shadow-card)] overflow-hidden flex flex-col"
       >
-        <!-- 顶部导航条：左上角返回目录 + 右侧目录抽屉与下载 -->
-        <div class="sticky top-0 z-20 px-3 py-2.5 bg-white/95 backdrop-blur border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2">
+        <!-- 顶部导航条：左上角返回目录 + 右侧目录抽屉、压缩与下载 -->
+        <div class="sticky top-0 z-20 px-3 py-2.5 bg-white/95 backdrop-blur border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-nowrap">
           <el-button
             type="default"
             size="default"
-            class="!px-3"
+            class="!px-2.5 shrink-0"
             @click="backToDirectory"
           >
-            ← 返回目录
+            ← 返回
           </el-button>
 
-          <div class="flex items-center gap-1.5">
-            <el-button size="default" class="!px-3" @click="drawerVisible = true">
+          <div class="flex items-center gap-1.5 shrink-0 flex-nowrap">
+            <el-button size="default" class="!px-2.5 !ml-0" @click="drawerVisible = true">
               ☰ 目录
+            </el-button>
+            <el-button
+              v-if="selectedCategory === 'pdf'"
+              size="default"
+              class="!px-2.5 !ml-0"
+              :disabled="!previewUrl"
+              @click="compressVisible = true"
+            >
+              压缩
             </el-button>
             <el-button
               type="primary"
               size="default"
-              class="!px-3"
+              class="!px-2.5 !ml-0"
               :loading="downloading"
               @click="downloadCurrentFile"
             >
@@ -434,6 +451,14 @@
       v-model="mergerVisible"
       @saved-to-r2="loadTree(false)"
     />
+
+    <!-- PDF 压缩弹窗 -->
+    <PdfCompressDialog
+      v-model="compressVisible"
+      :file="selectedFile"
+      :password="password"
+      @compressed-saved="onCompressedSaved"
+    />
   </div>
 </template>
 
@@ -457,6 +482,7 @@ import {
 import DirectoryTreeNode from './DirectoryTreeNode.vue'
 import PdfCanvasViewer from './PdfCanvasViewer.vue'
 import ExcelMergerDialog from './ExcelMergerDialog.vue'
+import PdfCompressDialog from './PdfCompressDialog.vue'
 
 const props = defineProps<{
   active: boolean
@@ -484,6 +510,7 @@ const downloading = ref(false)
 const pcPdfMode = ref<'native' | 'pdfjs'>('native')
 const drawerVisible = ref(false)
 const mergerVisible = ref(false)
+const compressVisible = ref(false)
 const reverseOrder = ref(false)
 
 // 响应式屏幕断点检测（< 768px 切换为移动端抽屉交互）
@@ -711,6 +738,21 @@ function backToDirectory() {
   previewUrl.value = ''
   fileError.value = ''
   drawerVisible.value = false
+}
+
+async function onCompressedSaved(targetKey: string) {
+  // 保持目标所在目录处于展开状态，便于刷新后立刻看到新生成的 - compressed.pdf
+  const parts = targetKey.split('/').filter(Boolean)
+  if (parts.length > 1) {
+    const next = new Set(expandedPaths.value)
+    let acc = ''
+    for (let i = 0; i < parts.length - 1; i++) {
+      acc = acc ? `${acc}/${parts[i]}` : parts[i]
+      next.add(acc)
+    }
+    expandedPaths.value = next
+  }
+  await loadTree(false)
 }
 
 function openExternal() {
