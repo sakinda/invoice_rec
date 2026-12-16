@@ -3,45 +3,88 @@
     <template #header>PDF 预处理器（拆分/排序/删除）</template>
 
     <div class="flex flex-col gap-4">
-      <input ref="fileInput" class="hidden" type="file" multiple accept="application/pdf,.pdf" @change="onPickPdf" />
+      <input
+        ref="fileInput"
+        class="hidden"
+        type="file"
+        multiple
+        accept="application/pdf,.pdf,.zip,.7z,.rar,.tar,.tgz,.gz,.bz2,.xz"
+        @change="onPickPdf"
+      />
+      <input
+        ref="folderInput"
+        class="hidden"
+        type="file"
+        webkitdirectory
+        directory
+        multiple
+        @change="onPickPdf"
+      />
 
-      <div class="rf-dropzone p-6 flex items-center justify-between gap-4">
-        <div class="flex flex-col gap-1">
-          <div class="text-sm font-medium">选择或从 iCloud 导入 PDF</div>
-          <div class="text-xs text-[color:var(--rf-text-muted)]">建议先拆分为单发票，再进行语义提取</div>
+      <div class="rf-dropzone p-5 md:p-6 flex items-center justify-between gap-4 flex-wrap">
+        <div class="flex flex-col gap-1 min-w-0">
+          <div class="text-[15px] font-medium text-[color:var(--rf-text)]">导入 PDF、文件夹或压缩包</div>
+          <div class="text-[13px] text-[color:var(--rf-text-muted)]">支持递归遍历子目录及自动解压 ZIP / 7Z / RAR</div>
         </div>
-        <el-button type="primary" :disabled="busy" @click="openPicker">选择文件</el-button>
+        <div class="flex items-center gap-2 shrink-0 flex-nowrap">
+          <el-button :disabled="busy" @click="openFolderPicker">选择文件夹</el-button>
+          <el-button type="primary" :disabled="busy" @click="openPicker">选择文件</el-button>
+        </div>
       </div>
 
-      <div v-if="fileName" class="text-sm text-[color:var(--rf-text-muted)]">已选择：{{ fileName }}</div>
+      <div
+        v-if="scanStatus"
+        class="rounded-xl border border-[color:var(--rf-border)] bg-[color:var(--rf-surface-low)] px-4 py-3 text-[14px] text-[color:var(--rf-text-muted)] flex items-center gap-2.5"
+      >
+        <span class="w-4 h-4 rounded-full border-2 border-[color:var(--rf-accent)] border-t-transparent animate-spin shrink-0" />
+        <span class="truncate">{{ scanStatus }}</span>
+      </div>
+
+      <div
+        v-if="importWarnings.length > 0"
+        class="rounded-xl border border-[color:var(--rf-border)] bg-[color:var(--rf-surface-low)] px-4 py-3 text-[14px] text-[color:var(--rf-text-muted)] flex flex-col gap-1"
+      >
+        <div v-for="(w, idx) in importWarnings" :key="idx" class="break-all">{{ w }}</div>
+      </div>
+
+      <div v-if="fileName" class="text-[14px] text-[color:var(--rf-text-muted)]">已选择：{{ fileName }}</div>
 
       <div v-if="fileItems.length > 0" class="flex flex-col gap-3">
-        <div class="flex items-center justify-between gap-3">
-          <div class="text-sm font-medium">多文件模式</div>
-          <div class="text-xs text-[color:var(--rf-text-muted)]">默认每个文件是一张独立发票（全部断开）</div>
+        <div class="flex items-baseline justify-between gap-3 flex-nowrap">
+          <div class="text-[15px] font-semibold">待导入发票</div>
+          <div class="text-[14px] text-[color:var(--rf-text-muted)] tabular-nums shrink-0">
+            {{ activeFileCount }} / {{ fileItems.length }} 份
+          </div>
         </div>
 
-        <div class="border rounded-[12px] p-3 bg-[color:var(--rf-surface-low)] flex flex-col gap-2">
+        <div class="border rounded-[12px] p-3 bg-[color:var(--rf-surface-low)] flex flex-col gap-2 max-h-[380px] overflow-y-auto">
           <div
             v-for="it in fileItems"
             :key="it.id"
-            class="flex items-center justify-between gap-3 border rounded-[12px] px-3 py-2 bg-white"
+            class="flex items-center justify-between gap-3 border rounded-[12px] px-3.5 py-2.5 bg-white"
             :class="it.deleted ? 'opacity-40' : ''"
           >
-            <div class="min-w-0">
-              <div class="text-sm font-medium truncate">{{ it.file.name }}</div>
-              <div class="text-xs text-[color:var(--rf-text-muted)]">按文件导入为单发票</div>
+            <div class="min-w-0 flex-1">
+              <div class="text-[15px] font-medium truncate" :title="it.file.name">{{ it.file.name }}</div>
+              <div
+                v-if="it.sourcePath && it.sourcePath !== it.file.name"
+                class="text-[13px] text-[color:var(--rf-text-muted)] truncate mt-0.5"
+                :title="it.sourcePath"
+              >
+                {{ it.sourcePath }}
+              </div>
             </div>
-            <el-button size="small" type="danger" plain @click="toggleFileDelete(it.id)">
-              {{ it.deleted ? '恢复' : '删除' }}
+            <el-button size="small" class="shrink-0" @click="toggleFileDelete(it.id)">
+              {{ it.deleted ? '恢复' : '移除' }}
             </el-button>
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
-          <el-button type="primary" :disabled="busy" @click="confirmSplit">确认导入 {{ activeFileCount }} 份发票</el-button>
-          <el-button :disabled="busy" @click="resetAll">重置</el-button>
-          <div class="text-xs text-[color:var(--rf-text-muted)]">可删除/恢复某些文件后再导入</div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <el-button type="primary" :disabled="busy || activeFileCount === 0" @click="confirmSplit">
+            确认导入 {{ activeFileCount }} 份发票
+          </el-button>
+          <el-button :disabled="busy" @click="resetAll">恢复全部</el-button>
         </div>
       </div>
 
@@ -103,6 +146,7 @@ import { nextTick, onBeforeUnmount, ref, computed } from 'vue'
 import Sortable from 'sortablejs'
 import { ElMessage } from 'element-plus'
 import { loadPdfPageCount, renderPdfPageToCanvas, splitPdfByGroups } from '../lib/pdf'
+import { collectPdfsRecursively } from '../lib/archiveImport'
 import type { SplitInvoice } from '../lib/types'
 
 function newId(): string {
@@ -133,11 +177,15 @@ const fileName = ref('')
 const pdfBytes = ref<ArrayBuffer | null>(null)
 const pages = ref<PageItem[]>([])
 const busy = ref(false)
+const scanStatus = ref('')
+const importWarnings = ref<string[]>([])
 const fileInput = ref<HTMLInputElement | null>(null)
+const folderInput = ref<HTMLInputElement | null>(null)
 
 type FileItem = {
   id: string
   file: File
+  sourcePath: string
   deleted: boolean
 }
 
@@ -258,32 +306,56 @@ async function onPickPdf(e: Event) {
   const files = Array.from(input.files ?? [])
   if (files.length === 0) return
 
-  const pdfs = files.filter(f => {
-    const n = (f.name ?? '').toLowerCase()
-    return f.type === 'application/pdf' || f.type.includes('pdf') || n.endsWith('.pdf')
-  })
+  busy.value = true
+  scanStatus.value = '正在扫描文件...'
+  importWarnings.value = []
 
-  if (pdfs.length === 0) {
-    ElMessage.error('请选择 PDF 文件')
+  try {
+    const result = await collectPdfsRecursively(files, p => {
+      scanStatus.value = p.message
+    })
+
+    importWarnings.value = result.warnings
+
+    if (result.pdfs.length === 0) {
+      ElMessage.error('未找到有效的 PDF 文件')
+      input.value = ''
+      return
+    }
+
+    selectedFiles.value = result.pdfs.map(x => x.file)
+    activeFileIndex.value = 0
+
+    if (result.archiveCount > 0) {
+      ElMessage.success(`已扫描并解压 ${result.archiveCount} 个压缩包，共找到 ${result.pdfs.length} 份 PDF`)
+    }
+
+    if (result.pdfs.length === 1) {
+      fileItems.value = []
+      scanStatus.value = ''
+      await loadFile(result.pdfs[0].file, input)
+      input.value = ''
+      return
+    }
+
+    fileName.value = ''
+    pages.value = []
+    pdfBytes.value = null
+    fileItems.value = result.pdfs.map(item => ({
+      id: newId(),
+      file: item.file,
+      sourcePath: item.sourcePath,
+      deleted: false
+    }))
     input.value = ''
-    return
-  }
-
-  selectedFiles.value = pdfs
-  activeFileIndex.value = 0
-
-  if (pdfs.length === 1) {
-    fileItems.value = []
-    await loadFile(pdfs[0], input)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    ElMessage.error(msg || '读取文件或解压失败')
     input.value = ''
-    return
+  } finally {
+    scanStatus.value = ''
+    busy.value = false
   }
-
-  fileName.value = ''
-  pages.value = []
-  pdfBytes.value = null
-  fileItems.value = pdfs.map(f => ({ id: newId(), file: f, deleted: false }))
-  input.value = ''
 }
 
 async function onActiveFileChange() {
@@ -294,6 +366,10 @@ async function onActiveFileChange() {
 
 function openPicker() {
   fileInput.value?.click()
+}
+
+function openFolderPicker() {
+  folderInput.value?.click()
 }
 
 function initSortable() {
