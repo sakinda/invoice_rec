@@ -511,7 +511,7 @@ const pcPdfMode = ref<'native' | 'pdfjs'>('native')
 const drawerVisible = ref(false)
 const mergerVisible = ref(false)
 const compressVisible = ref(false)
-const reverseOrder = ref(false)
+const reverseOrder = ref(true)
 
 // 响应式屏幕断点检测（< 768px 切换为移动端抽屉交互）
 const isMobile = ref(false)
@@ -651,14 +651,6 @@ async function loadTree(showToast = false) {
     totalFiles.value = res.totalFiles
     authenticated.value = true
     hasLoadedOnce.value = true
-
-    // 首次加载默认展开第一层中的首个文件夹，便于立即看到发票
-    if (expandedPaths.value.size === 0 && res.tree.length > 0) {
-      const firstFolder = res.tree.find(n => n.type === 'folder')
-      if (firstFolder) {
-        expandedPaths.value = new Set([firstFolder.path])
-      }
-    }
 
     if (showToast) {
       ElMessage.success(`目录已刷新，共 ${res.totalFiles} 个文件`)
