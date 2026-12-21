@@ -134,7 +134,7 @@
             </el-button>
 
             <el-button
-              v-if="missingVendorInScopeCount > 0"
+              v-if="missingVendorInScopeCount > 0 || onlyMissingVendor"
               size="small"
               class="!ml-0"
               :type="onlyMissingVendor ? 'primary' : 'default'"
@@ -1798,6 +1798,13 @@ async function downloadDrawerFile() {
 
 watch([selectedYear, selectedMonth, selectedCategory, onlyMissingVendor, searchQuery, dateBasis], () => {
   visibleLimit.value = 50
+})
+
+// 当「无供应商」筛选下的最后一张发票也补录完毕归零时，自动退出该筛选，避免隐藏条件锁死其他筛选结果
+watch(missingVendorInScopeCount, count => {
+  if (count === 0 && onlyMissingVendor.value) {
+    onlyMissingVendor.value = false
+  }
 })
 
 watch(
