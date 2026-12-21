@@ -137,8 +137,16 @@ function classifyDocType(relPath, filename) {
     return 'compressed_copy'
   }
 
-  // 仅以 Facture 或 Facture(Richelieu) 开头的规范命名发票纳入默认财务支出统计
-  if (/^facture(\s*\([^)]*\))?[\s_]+/i.test(filename)) {
+  // 仅严格规范命名的发票纳入默认财务支出统计：
+  // 1) 以 Facture(Richelieu) 等带括号前缀开头；或
+  // 2) 以 Facture 开头且结尾明确带有币种后缀（EUROS/EUR/USD 等）。
+  // 避免将供应商原始未命名文件（如 Facture 82C0442567.pdf、Facture RT1486...pdf）误判为已规范发票。
+  const isBracketedFacture = /^facture\s*\([^)]+\)[\s_]+/i.test(filename)
+  const isFactureWithCurrency =
+    /^facture[\s_]+/i.test(filename) &&
+    /[\s_]-?\d+(?:[.,]\d{1,2})?\s*(?:EUROS?|EUR|USD|CNY|GBP|CHF)\s*\.pdf$/i.test(filename)
+
+  if (isBracketedFacture || isFactureWithCurrency) {
     if (/\bavoir\b|红字|退货冲销|退款单/i.test(filename)) {
       return 'avoir'
     }
@@ -160,11 +168,20 @@ function parseStandardFilename(filename) {
 
   let amount = null
   let currency = 'EUR'
-  const amtMatch = body.match(/(-?\d+(?:[.,]\d{1,2})?)\s*(EUROS?|EUR|USD|CNY|GBP|CHF)?\s*$/i)
-  if (amtMatch) {
+  // 规则 1：带明确币种后缀的金额（前面必须有空白或下划线分隔，防止从发票编号中截断数字）
+  const amtWithCurMatch = body.match(
+    /(?:^|[\s_])(-?\d+(?:[.,]\d{1,2})?)\s*(EUROS?|EUR|USD|CNY|GBP|CHF)\s*$/i
+  )
+  // 规则 2：无币种后缀时，仅匹配被空白/下划线分隔且带小数位的金额（如 _25.24 或 26.47），避免把整数编号当成金额
+  const amtDecimalOnlyMatch = !amtWithCurMatch
+    ? body.match(/(?:^|[\s_])(-?\d+[.,]\d{1,2})\s*$/)
+    : null
+
+  const amtMatch = amtWithCurMatch || amtDecimalOnlyMatch
+  if (amtMatch && amtMatch.index !== undefined) {
     const numStr = amtMatch[1].replace(',', '.')
     const parsedAmt = Number(numStr)
-    if (Number.isFinite(parsedAmt)) {
+    if (Number.isFinite(parsedAmt) && Math.abs(parsedAmt) <= 1000000) {
       amount = parsedAmt
       const cur = (amtMatch[2] || 'EUR').toUpperCase()
       currency = cur.startsWith('EUR') ? 'EUR' : cur
@@ -178,12 +195,31 @@ function parseStandardFilename(filename) {
   let rest = ''
 
   const dateMatch = body.match(/\b(20\d{2}[-/.]\d{1,2}(?:[-/.]\d{1,2})?)\b/)
+  const shortYearMatch = !dateMatch
+    ? body.match(/(?:^|[\s_])(\d{2})[-/.](\d{1,2})[-/.](\d{1,2})(?=\s|_|$)/)
+    : null
+
   if (dateMatch && dateMatch.index !== undefined) {
     const d = normalizeDate(dateMatch[1])
     invoiceDate = d.invoiceDate
     invoiceMonth = d.invoiceMonth
     company = body.slice(0, dateMatch.index).replace(/[_\s]+$/g, '').trim()
     rest = body.slice(dateMatch.index + dateMatch[0].length).trim()
+  } else if (shortYearMatch && shortYearMatch.index !== undefined) {
+    const yy = Number(shortYearMatch[1])
+    const mm = Number(shortYearMatch[2])
+    const dd = Number(shortYearMatch[3])
+    if (yy >= 18 && yy <= 35 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+      const yyyy = `20${shortYearMatch[1]}`
+      const mmStr = String(mm).padStart(2, '0')
+      const ddStr = String(dd).padStart(2, '0')
+      invoiceDate = `${yyyy}-${mmStr}-${ddStr}`
+      invoiceMonth = `${yyyy}-${mmStr}`
+      company = body.slice(0, shortYearMatch.index).replace(/[_\s]+$/g, '').trim()
+      rest = body.slice(shortYearMatch.index + shortYearMatch[0].length).trim()
+    } else {
+      rest = body
+    }
   } else {
     rest = body
   }
