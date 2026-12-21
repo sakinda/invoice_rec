@@ -601,13 +601,72 @@
             </span>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0 flex-nowrap">
+          <div class="flex items-center gap-3 shrink-0 flex-nowrap">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap">
+              <el-switch v-model="batchMode" size="small" />
+              <span class="text-sm text-[color:var(--rf-text)]">批量分类</span>
+            </label>
             <el-button
               size="small"
               class="!ml-0"
               @click="toggleSortMode"
             >
               {{ sortMode === 'date_desc' ? '按日期↓' : '按金额↓' }}
+            </el-button>
+          </div>
+        </div>
+
+        <!-- 批量分类操作栏（开启开关后显示） -->
+        <div
+          v-if="batchMode"
+          class="px-4 py-2.5 bg-[color:var(--rf-surface)] border-b border-[color:var(--rf-border)] flex flex-wrap items-center justify-between gap-2.5"
+        >
+          <div class="flex items-center gap-3 flex-wrap">
+            <el-checkbox
+              :model-value="isAllVisibleSelected"
+              :indeterminate="isSomeVisibleSelected"
+              @change="toggleSelectAllVisible"
+            >
+              <span class="text-sm text-[color:var(--rf-text)] tabular-nums">
+                已选 {{ selectedBatchIds.size }} / {{ visibleRecords.length }} 张
+              </span>
+            </el-checkbox>
+            <button
+              v-if="selectedBatchIds.size > 0"
+              type="button"
+              class="text-xs text-[color:var(--rf-text-muted)] hover:text-[color:var(--rf-text)]"
+              @click="clearBatchSelection"
+            >
+              清空
+            </button>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <el-select
+              v-model="batchTargetCategory"
+              size="default"
+              placeholder="选择目标分类"
+              class="!w-[144px]"
+            >
+              <el-option
+                v-for="cat in categoryList"
+                :key="cat"
+                :label="cat"
+                :value="cat"
+              />
+            </el-select>
+            <el-checkbox v-model="batchSyncSameVendor">
+              <span class="text-sm text-[color:var(--rf-text)]">同步同供应商</span>
+            </el-checkbox>
+            <el-button
+              type="primary"
+              size="default"
+              class="!ml-0"
+              :loading="savingBatch"
+              :disabled="selectedBatchIds.size === 0 || !batchTargetCategory"
+              @click="applyBatchCategory"
+            >
+              应用分类
             </el-button>
           </div>
         </div>
@@ -621,6 +680,13 @@
           <table class="w-full text-sm border-collapse">
             <thead>
               <tr class="bg-[color:var(--rf-surface)] border-b border-[color:var(--rf-border)] text-xs text-[color:var(--rf-text-muted)]">
+                <th v-if="batchMode" class="py-2.5 pl-4 pr-1 w-[40px]">
+                  <el-checkbox
+                    :model-value="isAllVisibleSelected"
+                    :indeterminate="isSomeVisibleSelected"
+                    @change="toggleSelectAllVisible"
+                  />
+                </th>
                 <th class="text-left py-2.5 px-4 font-medium whitespace-nowrap w-[112px]">日期</th>
                 <th class="text-left py-2.5 px-3 font-medium whitespace-nowrap w-[190px]">供应商</th>
                 <th class="text-left py-2.5 px-3 font-medium whitespace-nowrap w-[124px]">分类</th>
@@ -634,9 +700,19 @@
                 v-for="row in visibleRecords"
                 :key="row.id"
                 class="border-b border-[color:var(--rf-border)] last:border-b-0 hover:bg-blue-50/40 cursor-pointer transition-colors"
-                :class="activeRecord?.id === row.id ? 'bg-blue-50/60' : ''"
-                @click="openInvoiceDrawer(row)"
+                :class="
+                  (batchMode && selectedBatchIds.has(row.id)) || (!batchMode && activeRecord?.id === row.id)
+                    ? 'bg-blue-50/60'
+                    : ''
+                "
+                @click="onRowClick(row)"
               >
+                <td v-if="batchMode" class="py-2.5 pl-4 pr-1" @click.stop>
+                  <el-checkbox
+                    :model-value="selectedBatchIds.has(row.id)"
+                    @change="toggleBatchRow(row.id)"
+                  />
+                </td>
                 <td class="py-2.5 px-4 tabular-nums whitespace-nowrap text-[color:var(--rf-text-muted)]">
                   {{ row.invoiceDate || row.archiveMonth || '—' }}
                 </td>
@@ -656,11 +732,23 @@
                   </span>
                 </td>
                 <td class="py-2.5 px-3 max-w-[340px]">
-                  <div class="truncate text-[color:var(--rf-text)]" :title="row.purposeShort || row.filename">
-                    {{ row.purposeShort || row.filename }}
-                  </div>
-                  <div v-if="row.invoiceNo" class="text-xs text-[color:var(--rf-text-muted)] tabular-nums truncate">
-                    [{{ row.invoiceNo }}] · {{ row.folder }}
+                  <div class="flex items-center gap-2 min-w-0">
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[color:var(--rf-text)]" :title="row.purposeShort || row.filename">
+                        {{ row.purposeShort || row.filename }}
+                      </div>
+                      <div v-if="row.invoiceNo" class="text-xs text-[color:var(--rf-text-muted)] tabular-nums truncate">
+                        [{{ row.invoiceNo }}] · {{ row.folder }}
+                      </div>
+                    </div>
+                    <button
+                      v-if="batchMode"
+                      type="button"
+                      class="text-xs text-blue-600 hover:underline shrink-0"
+                      @click.stop="openInvoiceDrawer(row)"
+                    >
+                      原件
+                    </button>
                   </div>
                 </td>
                 <td class="py-2.5 px-3 text-right tabular-nums whitespace-nowrap text-[color:var(--rf-text-muted)]">
@@ -679,45 +767,68 @@
 
         <!-- 移动端紧凑卡片列表（严禁横向溢出） -->
         <div v-else class="divide-y divide-[color:var(--rf-border)]">
-          <button
+          <div
             v-for="row in visibleRecords"
             :key="row.id"
-            type="button"
-            class="w-full px-3.5 py-3 text-left flex flex-col gap-1 active:bg-slate-50 transition-colors min-w-0"
-            :class="activeRecord?.id === row.id ? 'bg-blue-50/60' : ''"
-            @click="openInvoiceDrawer(row)"
+            role="button"
+            tabindex="0"
+            class="w-full px-3.5 py-3 text-left flex items-start gap-2.5 active:bg-slate-50 transition-colors min-w-0 cursor-pointer"
+            :class="
+              (batchMode && selectedBatchIds.has(row.id)) || (!batchMode && activeRecord?.id === row.id)
+                ? 'bg-blue-50/60'
+                : ''
+            "
+            @click="onRowClick(row)"
           >
-            <div class="flex items-baseline justify-between gap-2 min-w-0">
-              <span class="font-semibold text-[15px] text-[color:var(--rf-text)] truncate">
-                {{ row.company || row.filename }}
-              </span>
-              <span
-                class="font-semibold text-[15px] tabular-nums shrink-0"
-                :class="(row.amount ?? 0) < 0 ? 'text-blue-600' : 'text-[color:var(--rf-text)]'"
-              >
-                {{ formatEur(row.amount, false) }}
-              </span>
+            <div v-if="batchMode" class="pt-0.5 shrink-0" @click.stop>
+              <el-checkbox
+                :model-value="selectedBatchIds.has(row.id)"
+                @change="toggleBatchRow(row.id)"
+              />
             </div>
-            <div class="flex items-center justify-between gap-2 text-xs text-[color:var(--rf-text-muted)] min-w-0">
-              <span class="truncate">{{ row.purposeShort || row.folder }}</span>
-              <span class="tabular-nums shrink-0">{{ row.invoiceDate || row.archiveMonth }}</span>
+            <div class="flex-1 min-w-0 flex flex-col gap-1">
+              <div class="flex items-baseline justify-between gap-2 min-w-0">
+                <span class="font-semibold text-[15px] text-[color:var(--rf-text)] truncate">
+                  {{ row.company || row.filename }}
+                </span>
+                <span
+                  class="font-semibold text-[15px] tabular-nums shrink-0"
+                  :class="(row.amount ?? 0) < 0 ? 'text-blue-600' : 'text-[color:var(--rf-text)]'"
+                >
+                  {{ formatEur(row.amount, false) }}
+                </span>
+              </div>
+              <div class="flex items-center justify-between gap-2 text-xs text-[color:var(--rf-text-muted)] min-w-0">
+                <span class="truncate">{{ row.purposeShort || row.folder }}</span>
+                <span class="tabular-nums shrink-0">{{ row.invoiceDate || row.archiveMonth }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2 mt-0.5">
+                <span
+                  class="inline-block px-2 py-0.5 rounded text-xs font-medium"
+                  :class="
+                    row.category === '待分类'
+                      ? 'bg-slate-100 text-slate-600'
+                      : 'bg-blue-50 text-blue-700'
+                  "
+                >
+                  {{ row.category }}
+                </span>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span v-if="row.tva != null" class="text-xs text-[color:var(--rf-text-muted)] tabular-nums">
+                    TVA {{ formatEur(row.tva) }}
+                  </span>
+                  <button
+                    v-if="batchMode"
+                    type="button"
+                    class="text-xs text-blue-600 font-medium"
+                    @click.stop="openInvoiceDrawer(row)"
+                  >
+                    原件
+                  </button>
+                </div>
+              </div>
             </div>
-            <div class="flex items-center justify-between gap-2 mt-0.5">
-              <span
-                class="inline-block px-2 py-0.5 rounded text-xs font-medium"
-                :class="
-                  row.category === '待分类'
-                    ? 'bg-slate-100 text-slate-600'
-                    : 'bg-blue-50 text-blue-700'
-                "
-              >
-                {{ row.category }}
-              </span>
-              <span v-if="row.tva != null" class="text-xs text-[color:var(--rf-text-muted)] tabular-nums">
-                TVA {{ formatEur(row.tva) }}
-              </span>
-            </div>
-          </button>
+          </div>
         </div>
 
         <!-- 分批加载更多 -->
@@ -1147,6 +1258,13 @@ const rightChartTab = ref<'monthly' | 'vendors' | 'pivot' | 'audit'>('monthly')
 const sortMode = ref<'date_desc' | 'amount_desc'>('date_desc')
 const visibleLimit = ref(50)
 
+// 批量分类模式状态
+const batchMode = ref(false)
+const selectedBatchIds = ref<Set<string>>(new Set())
+const batchTargetCategory = ref('')
+const batchSyncSameVendor = ref(true)
+const savingBatch = ref(false)
+
 // 抽屉与改分类状态
 const drawerVisible = ref(false)
 const activeRecord = ref<InvoiceDbRecord | null>(null)
@@ -1243,6 +1361,18 @@ const filteredRecords = computed(() => {
 })
 
 const visibleRecords = computed(() => filteredRecords.value.slice(0, visibleLimit.value))
+
+const isAllVisibleSelected = computed(() => {
+  return (
+    visibleRecords.value.length > 0 &&
+    visibleRecords.value.every(r => selectedBatchIds.value.has(r.id))
+  )
+})
+
+const isSomeVisibleSelected = computed(() => {
+  const count = visibleRecords.value.filter(r => selectedBatchIds.value.has(r.id)).length
+  return count > 0 && count < visibleRecords.value.length
+})
 
 const hasActiveFilters = computed(() => {
   return (
@@ -1498,6 +1628,93 @@ function resetFilters() {
 
 function toggleSortMode() {
   sortMode.value = sortMode.value === 'date_desc' ? 'amount_desc' : 'date_desc'
+}
+
+function onRowClick(row: InvoiceDbRecord) {
+  if (batchMode.value) {
+    toggleBatchRow(row.id)
+  } else {
+    openInvoiceDrawer(row)
+  }
+}
+
+function toggleBatchRow(id: string) {
+  const next = new Set(selectedBatchIds.value)
+  if (next.has(id)) {
+    next.delete(id)
+  } else {
+    next.add(id)
+  }
+  selectedBatchIds.value = next
+}
+
+function toggleSelectAllVisible() {
+  const next = new Set(selectedBatchIds.value)
+  if (isAllVisibleSelected.value) {
+    for (const r of visibleRecords.value) next.delete(r.id)
+  } else {
+    for (const r of visibleRecords.value) next.add(r.id)
+  }
+  selectedBatchIds.value = next
+}
+
+function clearBatchSelection() {
+  selectedBatchIds.value = new Set()
+}
+
+async function applyBatchCategory() {
+  if (!db.value || selectedBatchIds.value.size === 0 || !batchTargetCategory.value) return
+  savingBatch.value = true
+  try {
+    const targetCat = batchTargetCategory.value
+    const now = Date.now()
+    const vendorKeys = new Set<string>()
+    let directCount = 0
+    let syncedCount = 0
+
+    for (const r of db.value.records) {
+      if (selectedBatchIds.value.has(r.id)) {
+        r.category = targetCat
+        r.categorySource = 'manual'
+        r.updatedAt = now
+        directCount++
+        if (batchSyncSameVendor.value && r.companyKey) {
+          vendorKeys.add(r.companyKey)
+        }
+      }
+    }
+
+    if (batchSyncSameVendor.value && vendorKeys.size > 0) {
+      for (const vk of vendorKeys) {
+        db.value.vendorCategoryMap[vk] = targetCat
+      }
+      for (const r of db.value.records) {
+        if (!selectedBatchIds.value.has(r.id) && r.companyKey && vendorKeys.has(r.companyKey)) {
+          r.category = targetCat
+          r.categorySource = 'vendor_map'
+          r.updatedAt = now
+          syncedCount++
+        }
+      }
+    }
+
+    await saveInvoiceDb(props.password, db.value)
+    selectedBatchIds.value = new Set()
+    const total = directCount + syncedCount
+    ElMessage.success(
+      syncedCount > 0
+        ? `已批量归类 ${total} 张发票为「${targetCat}」（含同供应商 ${syncedCount} 张）`
+        : `已批量归类 ${directCount} 张发票为「${targetCat}」`
+    )
+  } catch (err: any) {
+    if (err instanceof DashboardApiError && err.status === 401) {
+      emit('auth-expired')
+      return
+    }
+    ElMessage.error(err?.message || '批量保存分类失败')
+  } finally {
+    savingBatch.value = false
+  }
 }
 
 function handleExportExcel() {
@@ -1798,6 +2015,13 @@ async function downloadDrawerFile() {
 
 watch([selectedYear, selectedMonth, selectedCategory, onlyMissingVendor, searchQuery, dateBasis], () => {
   visibleLimit.value = 50
+  selectedBatchIds.value = new Set()
+})
+
+watch(batchMode, active => {
+  if (!active) {
+    selectedBatchIds.value = new Set()
+  }
 })
 
 // 当「无供应商」筛选下的最后一张发票也补录完毕归零时，自动退出该筛选，避免隐藏条件锁死其他筛选结果
