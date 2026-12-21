@@ -146,6 +146,14 @@
             <el-button
               size="small"
               class="!ml-0"
+              :disabled="filteredRecords.length === 0"
+              @click="handleExportExcel"
+            >
+              导出 Excel
+            </el-button>
+            <el-button
+              size="small"
+              class="!ml-0"
               :loading="loadingDb"
               @click="loadDb(true)"
             >
@@ -307,14 +315,16 @@
                   ? '月度支出趋势'
                   : rightChartTab === 'vendors'
                     ? '供应商支出 Top 10'
-                    : '月度 × 分类透视表'
+                    : rightChartTab === 'pivot'
+                      ? '月度 × 分类透视表'
+                      : '异常巡检与周期账单'
               }}
             </span>
 
             <div class="inline-flex items-center p-0.5 rounded-lg bg-[color:var(--rf-surface)] border border-[color:var(--rf-border)] shrink-0">
               <button
                 type="button"
-                class="px-2.5 py-1 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap"
+                class="px-2 sm:px-2.5 py-1 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap"
                 :class="
                   rightChartTab === 'monthly'
                     ? 'bg-white text-[color:var(--rf-text)] font-medium shadow-xs'
@@ -326,7 +336,7 @@
               </button>
               <button
                 type="button"
-                class="px-2.5 py-1 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap"
+                class="px-2 sm:px-2.5 py-1 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap"
                 :class="
                   rightChartTab === 'vendors'
                     ? 'bg-white text-[color:var(--rf-text)] font-medium shadow-xs'
@@ -338,7 +348,7 @@
               </button>
               <button
                 type="button"
-                class="px-2.5 py-1 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap"
+                class="px-2 sm:px-2.5 py-1 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap"
                 :class="
                   rightChartTab === 'pivot'
                     ? 'bg-white text-[color:var(--rf-text)] font-medium shadow-xs'
@@ -347,6 +357,18 @@
                 @click="rightChartTab = 'pivot'"
               >
                 透视表
+              </button>
+              <button
+                type="button"
+                class="px-2 sm:px-2.5 py-1 text-xs sm:text-sm rounded-md transition-colors whitespace-nowrap tabular-nums"
+                :class="
+                  rightChartTab === 'audit'
+                    ? 'bg-white text-[color:var(--rf-text)] font-medium shadow-xs'
+                    : 'text-[color:var(--rf-text-muted)]'
+                "
+                @click="rightChartTab = 'audit'"
+              >
+                巡检<span v-if="auditTotalCount > 0" class="ml-0.5 text-blue-600">{{ auditTotalCount }}</span>
               </button>
             </div>
           </div>
@@ -426,7 +448,7 @@
           </div>
 
           <!-- 视图 3：月度 × 分类透视表 -->
-          <div v-else class="overflow-x-auto max-h-[250px]">
+          <div v-else-if="rightChartTab === 'pivot'" class="overflow-x-auto max-h-[250px]">
             <div v-if="pivotData.months.length === 0" class="py-12 text-center text-sm text-[color:var(--rf-text-muted)]">
               暂无透视数据
             </div>
@@ -476,6 +498,72 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+
+          <!-- 视图 4：异常巡检与周期性账单追踪 -->
+          <div v-else class="flex flex-col gap-3 max-h-[250px] overflow-y-auto pr-1">
+            <div
+              v-if="auditTotalCount === 0"
+              class="py-12 text-center text-sm text-[color:var(--rf-text-muted)]"
+            >
+              当前筛选范围内未发现重复发票、金额异常或漏收账单
+            </div>
+
+            <template v-else>
+              <!-- 周期性月度账单缺失 -->
+              <div v-if="auditSummary.missingRecurring.length > 0" class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between text-xs text-[color:var(--rf-text-muted)] px-1">
+                  <span>{{ auditSummary.targetMonth }} 尚未入账的高频月度供应商</span>
+                  <span class="tabular-nums">{{ auditSummary.missingRecurring.length }} 家</span>
+                </div>
+                <button
+                  v-for="item in auditSummary.missingRecurring"
+                  :key="item.companyKey"
+                  type="button"
+                  class="w-full px-2.5 py-2 rounded-lg border border-[color:var(--rf-border)] hover:bg-[color:var(--rf-surface)] text-left flex items-baseline justify-between gap-2 transition-colors"
+                  @click="filterByVendor(item.company)"
+                >
+                  <div class="min-w-0">
+                    <div class="text-sm font-medium text-[color:var(--rf-text)] truncate">
+                      {{ item.company }}
+                    </div>
+                    <div class="text-xs text-[color:var(--rf-text-muted)] tabular-nums truncate">
+                      {{ item.category }} · 近6月出现 {{ item.activeMonthsInWindow }} 次 · 上次 {{ item.lastSeenMonth }}
+                    </div>
+                  </div>
+                  <span class="text-xs sm:text-sm tabular-nums text-[color:var(--rf-text-muted)] shrink-0">
+                    均 {{ formatEur(item.expectedAvg) }}
+                  </span>
+                </button>
+              </div>
+
+              <!-- 重复发票与金额飙升 -->
+              <div v-if="auditSummary.anomalies.length > 0" class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between text-xs text-[color:var(--rf-text-muted)] px-1">
+                  <span>疑似重复或金额偏高单据（点击核对原件）</span>
+                  <span class="tabular-nums">{{ auditSummary.anomalies.length }} 条</span>
+                </div>
+                <button
+                  v-for="a in auditSummary.anomalies"
+                  :key="a.id"
+                  type="button"
+                  class="w-full px-2.5 py-2 rounded-lg border border-[color:var(--rf-border)] hover:bg-blue-50/40 text-left flex items-baseline justify-between gap-2 transition-colors"
+                  @click="openInvoiceDrawer(a.record)"
+                >
+                  <div class="min-w-0">
+                    <div class="text-sm font-medium text-[color:var(--rf-text)] truncate">
+                      {{ a.title }}
+                    </div>
+                    <div class="text-xs text-[color:var(--rf-text-muted)] truncate">
+                      {{ a.detail }}
+                    </div>
+                  </div>
+                  <span class="text-xs tabular-nums text-[color:var(--rf-text-muted)] shrink-0">
+                    {{ a.record.invoiceDate || a.record.archiveMonth }}
+                  </span>
+                </button>
+              </div>
+            </template>
           </div>
         </div>
       </div>
@@ -769,6 +857,10 @@ import {
   type InvoiceDbFile,
   type InvoiceDbRecord
 } from '../lib/invoiceDb'
+import {
+  exportAnalyticsExcel,
+  runInvoiceAudit
+} from '../lib/invoiceAnalytics'
 import PdfCanvasViewer from './PdfCanvasViewer.vue'
 
 const props = defineProps<{
@@ -810,7 +902,7 @@ const selectedMonth = ref<string>('all')
 const selectedCategory = ref<string>('all')
 const searchQuery = ref('')
 const dateBasis = ref<DateBasis>('invoice')
-const rightChartTab = ref<'monthly' | 'vendors' | 'pivot'>('monthly')
+const rightChartTab = ref<'monthly' | 'vendors' | 'pivot' | 'audit'>('monthly')
 const sortMode = ref<'date_desc' | 'amount_desc'>('date_desc')
 const visibleLimit = ref(50)
 
@@ -1067,6 +1159,20 @@ const pivotData = computed(() => {
   return { categories, months, rows }
 })
 
+const auditSummary = computed(() =>
+  runInvoiceAudit(
+    db.value?.records || [],
+    filteredRecords.value,
+    dateBasis.value,
+    selectedYear.value,
+    selectedMonth.value
+  )
+)
+
+const auditTotalCount = computed(
+  () => auditSummary.value.anomalies.length + auditSummary.value.missingRecurring.length
+)
+
 const sameVendorCount = computed(() => {
   if (!db.value || !activeRecord.value?.companyKey) return 0
   return db.value.records.filter(r => r.companyKey === activeRecord.value?.companyKey).length
@@ -1104,6 +1210,21 @@ function resetFilters() {
 
 function toggleSortMode() {
   sortMode.value = sortMode.value === 'date_desc' ? 'amount_desc' : 'date_desc'
+}
+
+function handleExportExcel() {
+  if (filteredRecords.value.length === 0) return
+  try {
+    const filename = exportAnalyticsExcel(filteredRecords.value, {
+      year: selectedYear.value,
+      month: selectedMonth.value,
+      category: selectedCategory.value,
+      dateBasis: dateBasis.value
+    })
+    ElMessage.success(`已导出 ${filename}（共 ${filteredRecords.value.length} 条）`)
+  } catch (err: any) {
+    ElMessage.error(err?.message || '导出 Excel 失败')
+  }
 }
 
 async function loadDb(showToast = false) {

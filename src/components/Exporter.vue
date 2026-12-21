@@ -264,6 +264,7 @@ import {
   type InvoiceTreeNode
 } from '../lib/dashboard'
 import { appendRowsToExcelBuffer } from '../lib/excelMerge'
+import { upsertInvoicesToDb, type UpsertInvoiceEntry } from '../lib/invoiceDb'
 import ExcelMergerDialog from './ExcelMergerDialog.vue'
 
 const props = defineProps<{
@@ -408,6 +409,7 @@ type PlannedUploadItem = {
   key: string
   contentType: string
   isAppendExcel?: boolean
+  sourceInvoice?: SplitInvoice
   getBlob?: () => Blob
 }
 
@@ -440,6 +442,7 @@ const plannedUploads = computed<PlannedUploadItem[]>(() => {
       items.push({
         key,
         contentType: 'application/pdf',
+        sourceInvoice: inv,
         getBlob: () => inv.pdfBlob
       })
     }
@@ -604,7 +607,24 @@ async function startUploadToR2() {
       Array.from({ length: Math.min(concurrency, items.length) }, () => worker())
     )
 
-    uploadDoneMsg.value = `已成功保存 ${items.length} 个文件到 Cloudflare R2${appendStatsMsg}！Mac 后台将在 5 分钟内自动同步至本地 iCloud。`
+    // 实时同步写入云端统计数据库 invoice_db.json（非阻断，失败时仅提示警告）
+    let dbSyncMsg = ''
+    const pdfEntries: UpsertInvoiceEntry[] = items
+      .filter((i): i is PlannedUploadItem & { sourceInvoice: SplitInvoice } => Boolean(i.sourceInvoice))
+      .map(i => ({ key: i.key, invoice: i.sourceInvoice }))
+
+    if (pdfEntries.length > 0) {
+      uploadProgressText.value = '正在实时同步至统计数据库 invoice_db.json...'
+      try {
+        const res = await upsertInvoicesToDb(password.value, pdfEntries)
+        dbSyncMsg = `，统计库已实时更新（新增 ${res.inserted} / 更新 ${res.updated}）`
+      } catch (dbErr: any) {
+        console.warn('upsertInvoicesToDb failed:', dbErr)
+        dbSyncMsg = '（注：统计数据库自动同步失败，可稍后在 Mac 端运行建库脚本补齐）'
+      }
+    }
+
+    uploadDoneMsg.value = `已成功保存 ${items.length} 个文件到 Cloudflare R2${appendStatsMsg}${dbSyncMsg}！Mac 后台将在 5 分钟内自动同步至本地 iCloud。`
     ElMessage.success(`成功保存 ${items.length} 个文件到 Cloudflare R2`)
     // 刷新目录列表，方便下一批紧接着追加
     loadExistingFolders().catch(() => {})

@@ -4,6 +4,7 @@ import {
   requestUploadUrls,
   uploadBlobToR2
 } from './dashboard'
+import type { SplitInvoice } from './types'
 
 export const INVOICE_DB_KEY = 'invoice_db.json'
 
@@ -80,6 +81,43 @@ export type InvoiceDbFile = {
 
 export type DateBasis = 'invoice' | 'archive'
 
+const DEFAULT_VENDOR_CATEGORY_MAP: Record<string, string> = {
+  'EUROPE CHINA': '食品食材',
+  'XIONG HAI': '食品食材',
+  'TANG FRERES': '食品食材',
+  'PARIS STORE': '食品食材',
+  'LA FOURCHETTE': '平台与营销',
+  'LA FOURCHETT': '平台与营销',
+  THEFORK: '平台与营销',
+  UBEREATS: '平台与营销',
+  'UBER EATS': '平台与营销',
+  DELIVEROO: '平台与营销',
+  META: '平台与营销',
+  EDF: '固定开支',
+  'EDF ENTREPRISES': '固定开支',
+  ENGIE: '固定开支',
+  ORANGE: '固定开支',
+  SFR: '固定开支',
+  FREE: '固定开支',
+  BOUYGUES: '固定开支',
+  URSSAF: '税务/社保',
+  'LA POSTE': '专业服务',
+  TOTAL: '杂货耗材'
+}
+
+const KEYWORD_RULES: Array<{ category: string; regex: RegExp }> = [
+  { category: '税务/社保', regex: /(urssaf|impot|impôt|cfe|taxe|税务|社保|个税|企业税|缴税)/i },
+  { category: '员工工资/福利', regex: /(salaire|paie|mutuelle|工资|薪酬|社保福利|员工|制服|培训)/i },
+  { category: '平台与营销', regex: /(ubereats|uber\s*eats|deliveroo|justeat|hungry\s*panda|fantuan|thefork|fourchett|meta\s|facebook|instagram|google\s*ads|订位|佣金|抽佣|广告|推广|营销)/i },
+  { category: '酒类采购', regex: /(啤酒|红酒|白酒|黄酒|清酒|烈酒|香槟|酒订货|bi[èe]re|vin\b|alcool|whisky|sak[ée]|tsingtao|青岛)/i },
+  { category: '饮料采购', regex: /(饮料|饮品|可乐|雪碧|汽水|矿泉水|苏打水|茶饮|果汁|咖啡|王老吉|boisson|coca|perrier|evian|caf[ée]|th[ée])/i },
+  { category: '食品食材', regex: /(食品|食材|生鲜|肉类|海鲜|蔬菜|水果|米面|食用油|调料|调味|干货|豆腐|面条|餐饮原料|aliment|viande|l[ée]gume|poisson|riz|nouille)/i },
+  { category: '设备与装修', regex: /(设备|装修|电器|微波炉|冰箱|冷柜|灶具|油烟机|空调|显示器|打印机|电脑|收银机|维修|保养|厨具|boulanger|darty|leroy\s*merlin|castorama|ikea|travaux|r[ée]paration|mat[ée]riel)/i },
+  { category: '固定开支', regex: /(房租|租金|物业|水费|电费|燃气|煤气|网费|网络|通讯|话费|保险|loyer|edf|engie|eau\b|gaz\b|assurance|t[ée]l[ée]com|internet|fibre)/i },
+  { category: '专业服务', regex: /(会计|审计|律师|法务|公证|咨询|软件|订阅|年检|消杀|灭虫|邮寄|快递|comptable|avocat|abonnement|logiciel|poste|d[ée]ratisation|hygi[èe]ne)/i },
+  { category: '杂货耗材', regex: /(杂货|耗材|打包盒|餐盒|纸巾|清洁|洗洁精|垃圾袋|一次性|餐具|办公用品|加油|carburant|emballage|nettoyage|hygiene|fourniture|essuie)/i }
+]
+
 export function isSpendDocType(docType: InvoiceDocType): boolean {
   return docType === 'invoice' || docType === 'avoir'
 }
@@ -104,6 +142,102 @@ export function formatEur(amount: number | null | undefined, showZero = true): s
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   })}`
+}
+
+function normalizeCompanyKey(name: string): string {
+  return String(name || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase()
+}
+
+function parseAmountNumber(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  if (raw == null) return null
+  const s = String(raw)
+    .replace(/[€$£\s]/g, '')
+    .replace(/euros?/gi, '')
+    .replace(/,(\d{2})$/, '.$1')
+    .replace(/,/g, '')
+    .trim()
+  if (!s) return null
+  const n = Number(s)
+  return Number.isFinite(n) ? n : null
+}
+
+function extractArchiveMonthFromPath(relPath: string): string {
+  const m = relPath.match(/(20\d{2})[-/.年_](\d{1,2})/)
+  if (m) {
+    const mm = m[2].padStart(2, '0')
+    if (Number(mm) >= 1 && Number(mm) <= 12) return `${m[1]}-${mm}`
+  }
+  const y = relPath.match(/\b(20\d{2})\b/)
+  if (y) return `${y[1]}-01`
+  return ''
+}
+
+function normalizeDateStr(raw: string): { invoiceDate: string; invoiceMonth: string } {
+  const s = String(raw || '').trim()
+  if (!s) return { invoiceDate: '', invoiceMonth: '' }
+  const full = s.match(/(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/)
+  if (full) {
+    const mm = full[2].padStart(2, '0')
+    const dd = full[3].padStart(2, '0')
+    return { invoiceDate: `${full[1]}-${mm}-${dd}`, invoiceMonth: `${full[1]}-${mm}` }
+  }
+  const ym = s.match(/(20\d{2})[-/.](\d{1,2})/)
+  if (ym) {
+    const mm = ym[2].padStart(2, '0')
+    return { invoiceDate: `${ym[1]}-${mm}`, invoiceMonth: `${ym[1]}-${mm}` }
+  }
+  return { invoiceDate: '', invoiceMonth: '' }
+}
+
+/** 浏览器端轻量确定性 ID（与路径一一对应） */
+function hashPathId(path: string): string {
+  let h1 = 0xdeadbeef ^ path.length
+  let h2 = 0x41c6ce57 ^ path.length
+  for (let i = 0; i < path.length; i++) {
+    const ch = path.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0')
+}
+
+function inferCategory(
+  companyKey: string,
+  textForMatch: string,
+  vendorCategoryMap: Record<string, string>
+): { category: string; categorySource: InvoiceDbRecord['categorySource'] } {
+  if (companyKey) {
+    if (vendorCategoryMap[companyKey]) {
+      return { category: vendorCategoryMap[companyKey], categorySource: 'vendor_map' }
+    }
+    for (const [k, cat] of Object.entries(vendorCategoryMap)) {
+      if (k.length >= 3 && companyKey.includes(k)) {
+        return { category: cat, categorySource: 'vendor_map' }
+      }
+    }
+    if (DEFAULT_VENDOR_CATEGORY_MAP[companyKey]) {
+      return { category: DEFAULT_VENDOR_CATEGORY_MAP[companyKey], categorySource: 'vendor_map' }
+    }
+    for (const [k, cat] of Object.entries(DEFAULT_VENDOR_CATEGORY_MAP)) {
+      if (k.length >= 3 && companyKey.includes(k)) {
+        return { category: cat, categorySource: 'vendor_map' }
+      }
+    }
+  }
+
+  for (const rule of KEYWORD_RULES) {
+    if (rule.regex.test(textForMatch)) {
+      return { category: rule.category, categorySource: 'keyword' }
+    }
+  }
+
+  return { category: '待分类', categorySource: 'default' }
 }
 
 /**
@@ -159,4 +293,127 @@ export async function saveInvoiceDb(password: string, db: InvoiceDbFile): Promis
 
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: contentType })
   await uploadBlobToR2(presigned.url, blob, presigned.contentType || contentType)
+}
+
+export type UpsertInvoiceEntry = {
+  key: string
+  invoice: SplitInvoice
+}
+
+/**
+ * 在 AI 识别并保存 PDF 至 R2 后，实时将新识别的发票记录增量合并写入 invoice_db.json。
+ * - 若同一路径已存在且此前由人工改过分类，保留人工分类与备注；
+ * - 若为新发票，自动按 vendorCategoryMap 与关键词规则预归类。
+ */
+export async function upsertInvoicesToDb(
+  password: string,
+  entries: UpsertInvoiceEntry[]
+): Promise<{ inserted: number; updated: number }> {
+  if (entries.length === 0) return { inserted: 0, updated: 0 }
+
+  let db = await fetchInvoiceDb(password)
+  if (!db) {
+    db = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      categories: [...INVOICE_CATEGORIES],
+      vendorCategoryMap: { ...DEFAULT_VENDOR_CATEGORY_MAP },
+      records: []
+    }
+  }
+
+  const indexByPath = new Map<string, number>()
+  db.records.forEach((r, i) => indexByPath.set(r.path, i))
+
+  let inserted = 0
+  let updated = 0
+  const now = Date.now()
+  const nowIso = new Date(now).toISOString()
+
+  for (const { key, invoice } of entries) {
+    const ext = invoice.extract
+    if (!ext) continue
+
+    const parts = key.split('/').filter(Boolean)
+    const filename = parts[parts.length - 1] || key
+    const folder = parts.length > 1 ? parts.slice(0, -1).join('/') : ''
+    const { invoiceDate, invoiceMonth } = normalizeDateStr(ext.date)
+    const archiveMonth = extractArchiveMonthFromPath(key) || invoiceMonth
+
+    const company = String(ext.company_name || '').trim()
+    const companyKey = normalizeCompanyKey(company)
+    const purposeShort = String(ext.purpose_short || '').trim()
+    const purposeFull = String(ext.purpose || '').trim()
+
+    let amount = parseAmountNumber(ext.total_amount)
+    const tva = parseAmountNumber(ext.tva)
+
+    const isAvoir =
+      /\bavoir\b|红字|退货冲销|退款单/i.test(`${filename} ${purposeShort} ${purposeFull}`) ||
+      (amount != null && amount < 0)
+    const docType: InvoiceDocType = isAvoir ? 'avoir' : 'invoice'
+    if (isAvoir && amount != null && amount > 0) {
+      amount = -amount
+    }
+
+    const existingIdx = indexByPath.get(key)
+    const existing = existingIdx !== undefined ? db.records[existingIdx] : undefined
+
+    let category: string
+    let categorySource: InvoiceDbRecord['categorySource']
+    let note = ''
+
+    if (existing && existing.categorySource === 'manual') {
+      category = existing.category
+      categorySource = 'manual'
+      note = existing.note || ''
+    } else {
+      const inferred = inferCategory(
+        companyKey,
+        `${company} ${purposeShort} ${purposeFull} ${filename}`,
+        db.vendorCategoryMap
+      )
+      category = inferred.category
+      categorySource = inferred.categorySource
+      note = existing?.note || ''
+    }
+
+    const record: InvoiceDbRecord = {
+      id: existing?.id || hashPathId(key),
+      path: key,
+      filename,
+      folder,
+      docType,
+      company,
+      companyKey,
+      invoiceDate,
+      invoiceMonth,
+      archiveMonth,
+      invoiceNo: String(ext.invoice_no || '').trim(),
+      purposeShort,
+      purposeFull,
+      amount,
+      tva,
+      currency: String(ext.currency || 'EUR').trim().toUpperCase() || 'EUR',
+      category,
+      categorySource,
+      note,
+      fileSize: invoice.pdfBlob?.size ?? existing?.fileSize ?? 0,
+      lastModified: nowIso,
+      dataSource: 'gemini',
+      updatedAt: now
+    }
+
+    if (existingIdx !== undefined) {
+      db.records[existingIdx] = record
+      updated++
+    } else {
+      db.records.push(record)
+      indexByPath.set(key, db.records.length - 1)
+      inserted++
+    }
+  }
+
+  await saveInvoiceDb(password, db)
+  return { inserted, updated }
 }
