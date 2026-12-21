@@ -66,6 +66,8 @@ export type InvoiceDbFile = {
   updatedAt: string
   categories: string[]
   vendorCategoryMap: Record<string, string>
+  /** 供应商别名映射：normalizedAliasKey -> 标准显示名称（持久化沉淀） */
+  vendorAliasMap?: Record<string, string>
   stats?: {
     totalFiles: number
     invoiceCount: number
@@ -144,11 +146,88 @@ export function formatEur(amount: number | null | undefined, showZero = true): s
   })}`
 }
 
-function normalizeCompanyKey(name: string): string {
+export function normalizeCompanyKey(name: string): string {
   return String(name || '')
     .trim()
     .replace(/\s+/g, ' ')
     .toUpperCase()
+}
+
+export function resolveVendorAlias(
+  company: string,
+  aliasMap?: Record<string, string>
+): { company: string; companyKey: string } {
+  const trimmed = String(company || '').trim()
+  const key = normalizeCompanyKey(trimmed)
+  if (!key || !aliasMap) return { company: trimmed, companyKey: key }
+  const mapped = aliasMap[key]
+  if (mapped && mapped.trim()) {
+    const canonical = mapped.trim()
+    return { company: canonical, companyKey: normalizeCompanyKey(canonical) }
+  }
+  return { company: trimmed, companyKey: key }
+}
+
+/**
+ * 将多个别名供应商合并为一个标准供应商名称，写入 vendorAliasMap 并同步刷新全库历史记录。
+ */
+export function applyVendorMergeInDb(
+  db: InvoiceDbFile,
+  canonicalName: string,
+  aliasKeys: string[]
+): { updatedRecords: number; addedRules: number } {
+  const canonical = canonicalName.trim()
+  const canonicalKey = normalizeCompanyKey(canonical)
+  if (!canonical || !canonicalKey) return { updatedRecords: 0, addedRules: 0 }
+
+  if (!db.vendorAliasMap || typeof db.vendorAliasMap !== 'object') {
+    db.vendorAliasMap = {}
+  }
+
+  const normalizedAliases = new Set<string>()
+  for (const raw of aliasKeys) {
+    const k = normalizeCompanyKey(raw)
+    if (k && k !== canonicalKey) {
+      normalizedAliases.add(k)
+    }
+  }
+
+  // 把原先指向这些别名的旧规则也链式改指向新的标准名，避免多跳映射
+  for (const [k, target] of Object.entries(db.vendorAliasMap)) {
+    const targetKey = normalizeCompanyKey(target)
+    if (normalizedAliases.has(targetKey) || targetKey === canonicalKey) {
+      db.vendorAliasMap[k] = canonical
+    }
+  }
+
+  let addedRules = 0
+  for (const aliasKey of normalizedAliases) {
+    if (db.vendorAliasMap[aliasKey] !== canonical) {
+      db.vendorAliasMap[aliasKey] = canonical
+      addedRules++
+    }
+  }
+
+  // 若标准名本身已绑定分类规则，顺带为合并后仍为待分类的记录自动套用
+  const canonicalCat = db.vendorCategoryMap?.[canonicalKey]
+  const now = Date.now()
+  let updatedRecords = 0
+
+  for (const r of db.records) {
+    const rKey = normalizeCompanyKey(r.companyKey || r.company)
+    if (normalizedAliases.has(rKey) || (rKey === canonicalKey && r.company !== canonical)) {
+      r.company = canonical
+      r.companyKey = canonicalKey
+      if (canonicalCat && r.category === '待分类') {
+        r.category = canonicalCat
+        r.categorySource = 'vendor_map'
+      }
+      r.updatedAt = now
+      updatedRecords++
+    }
+  }
+
+  return { updatedRecords, addedRules }
 }
 
 function parseAmountNumber(raw: unknown): number | null {
@@ -269,6 +348,9 @@ export async function fetchInvoiceDb(password: string): Promise<InvoiceDbFile | 
   if (!data.vendorCategoryMap || typeof data.vendorCategoryMap !== 'object') {
     data.vendorCategoryMap = {}
   }
+  if (!data.vendorAliasMap || typeof data.vendorAliasMap !== 'object') {
+    data.vendorAliasMap = {}
+  }
 
   return data
 }
@@ -318,6 +400,7 @@ export async function upsertInvoicesToDb(
       updatedAt: new Date().toISOString(),
       categories: [...INVOICE_CATEGORIES],
       vendorCategoryMap: { ...DEFAULT_VENDOR_CATEGORY_MAP },
+      vendorAliasMap: {},
       records: []
     }
   }
@@ -340,8 +423,8 @@ export async function upsertInvoicesToDb(
     const { invoiceDate, invoiceMonth } = normalizeDateStr(ext.date)
     const archiveMonth = extractArchiveMonthFromPath(key) || invoiceMonth
 
-    const company = String(ext.company_name || '').trim()
-    const companyKey = normalizeCompanyKey(company)
+    const rawCompany = String(ext.company_name || '').trim()
+    const { company, companyKey } = resolveVendorAlias(rawCompany, db.vendorAliasMap)
     const purposeShort = String(ext.purpose_short || '').trim()
     const purposeFull = String(ext.purpose || '').trim()
 

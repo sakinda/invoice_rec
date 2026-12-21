@@ -416,35 +416,47 @@
           </div>
 
           <!-- 视图 2：供应商 Top 10 -->
-          <div v-else-if="rightChartTab === 'vendors'" class="flex flex-col gap-2 max-h-[245px] overflow-y-auto pr-1">
-            <div v-if="topVendors.length === 0" class="py-12 text-center text-sm text-[color:var(--rf-text-muted)]">
-              暂无供应商数据
+          <div v-else-if="rightChartTab === 'vendors'" class="flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2 px-1">
+              <span class="text-xs text-[color:var(--rf-text-muted)]">点击供应商可筛选明细</span>
+              <button
+                type="button"
+                class="text-xs sm:text-sm text-blue-600 hover:underline font-medium shrink-0"
+                @click="openMergeDialog()"
+              >
+                合并同名供应商
+              </button>
             </div>
-            <button
-              v-for="v in topVendors"
-              :key="v.companyKey"
-              type="button"
-              class="w-full flex flex-col gap-1 px-2 py-1.5 rounded-lg hover:bg-[color:var(--rf-surface)] text-left transition-colors"
-              @click="filterByVendor(v.company)"
-            >
-              <div class="flex items-baseline justify-between gap-2 text-sm">
-                <span class="font-medium text-[color:var(--rf-text)] truncate">
-                  {{ v.company }}
-                  <span class="text-xs text-[color:var(--rf-text-muted)] font-normal ml-1 tabular-nums">
-                    {{ v.count }} 张
+            <div class="flex flex-col gap-2 max-h-[220px] overflow-y-auto pr-1">
+              <div v-if="topVendors.length === 0" class="py-10 text-center text-sm text-[color:var(--rf-text-muted)]">
+                暂无供应商数据
+              </div>
+              <button
+                v-for="v in topVendors"
+                :key="v.companyKey"
+                type="button"
+                class="w-full flex flex-col gap-1 px-2 py-1.5 rounded-lg hover:bg-[color:var(--rf-surface)] text-left transition-colors"
+                @click="filterByVendor(v.company)"
+              >
+                <div class="flex items-baseline justify-between gap-2 text-sm">
+                  <span class="font-medium text-[color:var(--rf-text)] truncate">
+                    {{ v.company }}
+                    <span class="text-xs text-[color:var(--rf-text-muted)] font-normal ml-1 tabular-nums">
+                      {{ v.count }} 张
+                    </span>
                   </span>
-                </span>
-                <span class="tabular-nums font-medium text-[color:var(--rf-text)] shrink-0">
-                  {{ formatEur(v.total) }}
-                </span>
-              </div>
-              <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                <div
-                  class="h-full rounded-full bg-blue-500 transition-all"
-                  :style="{ width: `${v.pctOfMax}%` }"
-                />
-              </div>
-            </button>
+                  <span class="tabular-nums font-medium text-[color:var(--rf-text)] shrink-0">
+                    {{ formatEur(v.total) }}
+                  </span>
+                </div>
+                <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    class="h-full rounded-full bg-blue-500 transition-all"
+                    :style="{ width: `${v.pctOfMax}%` }"
+                  />
+                </div>
+              </button>
+            </div>
           </div>
 
           <!-- 视图 3：月度 × 分类透视表 -->
@@ -788,12 +800,19 @@
               />
             </div>
 
-            <div v-if="activeRecord.companyKey" class="pl-0 sm:pl-[80px]">
+            <div v-if="activeRecord.companyKey" class="pl-0 sm:pl-[80px] flex flex-wrap items-center justify-between gap-2">
               <el-checkbox v-model="applyToSameVendor">
                 <span class="text-sm text-[color:var(--rf-text)]">
                   同步应用到「{{ activeRecord.company }}」全部 {{ sameVendorCount }} 张发票并记住规则
                 </span>
               </el-checkbox>
+              <button
+                type="button"
+                class="text-sm text-blue-600 hover:underline font-medium shrink-0"
+                @click="openMergeDialog(activeRecord.company)"
+              >
+                合并同名供应商
+              </button>
             </div>
           </div>
         </div>
@@ -842,6 +861,106 @@
         </div>
       </div>
     </el-drawer>
+
+    <!-- 合并同名供应商弹窗 -->
+    <el-dialog
+      v-model="mergeDialogVisible"
+      title="合并同名供应商"
+      :width="isMobile ? '94%' : '540px'"
+      :lock-scroll="false"
+      append-to-body
+    >
+      <div class="flex flex-col gap-4">
+        <div class="flex flex-col gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-[88px_1fr] items-baseline gap-2">
+            <span class="text-sm text-[color:var(--rf-text-muted)]">标准名称</span>
+            <el-select
+              v-model="mergeCanonical"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              placeholder="选择已有名称或输入新标准名"
+              class="w-full"
+            >
+              <el-option
+                v-for="v in allVendorOptions"
+                :key="v.companyKey"
+                :label="`${v.company} (${v.count} 张)`"
+                :value="v.company"
+              />
+            </el-select>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-[88px_1fr] items-baseline gap-2">
+            <span class="text-sm text-[color:var(--rf-text-muted)]">待合并别名</span>
+            <el-select
+              v-model="mergeAliases"
+              multiple
+              filterable
+              collapse-tags
+              collapse-tags-tooltip
+              placeholder="选择一个或多个要归并的供应商别名"
+              class="w-full"
+            >
+              <el-option
+                v-for="v in allVendorOptions"
+                :key="v.companyKey"
+                :label="`${v.company} (${v.count} 张)`"
+                :value="v.companyKey"
+              />
+            </el-select>
+          </div>
+
+          <div class="flex justify-end pt-1">
+            <el-button
+              type="primary"
+              :loading="savingMerge"
+              :disabled="!mergeCanonical.trim() || mergeAliases.length === 0"
+              @click="submitVendorMerge"
+            >
+              合并并记住规则
+            </el-button>
+          </div>
+        </div>
+
+        <div class="border-t border-[color:var(--rf-border)] pt-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between text-xs text-[color:var(--rf-text-muted)]">
+            <span>已沉淀的合并规则（自动持久化至云端与 iCloud）</span>
+            <span class="tabular-nums">{{ vendorAliasEntries.length }} 条</span>
+          </div>
+
+          <div
+            v-if="vendorAliasEntries.length === 0"
+            class="py-4 text-center text-sm text-[color:var(--rf-text-muted)]"
+          >
+            暂无合并规则
+          </div>
+
+          <div v-else class="max-h-[210px] overflow-y-auto flex flex-col gap-1.5 pr-1">
+            <div
+              v-for="item in vendorAliasEntries"
+              :key="item.aliasKey"
+              class="px-3 py-2 rounded-lg bg-[color:var(--rf-surface)] border border-[color:var(--rf-border)] flex items-baseline justify-between gap-2 text-sm"
+            >
+              <div class="min-w-0 truncate">
+                <span class="text-[color:var(--rf-text-muted)]">{{ item.aliasKey }}</span>
+                <span class="mx-1.5 text-slate-400">→</span>
+                <span class="font-medium text-[color:var(--rf-text)]">{{ item.canonical }}</span>
+              </div>
+              <button
+                type="button"
+                class="text-xs text-[color:var(--rf-text-muted)] hover:text-red-600 shrink-0"
+                :disabled="savingMerge"
+                @click="removeAliasRule(item.aliasKey)"
+              >
+                移除
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -851,11 +970,13 @@ import { ElMessage } from 'element-plus'
 import { DashboardApiError, fetchInvoiceFileUrl } from '../lib/dashboard'
 import {
   INVOICE_CATEGORIES,
+  applyVendorMergeInDb,
   fetchInvoiceDb,
   formatEur,
   getRecordMonth,
   getRecordYear,
   isSpendDocType,
+  normalizeCompanyKey,
   saveInvoiceDb,
   type DateBasis,
   type InvoiceDbFile,
@@ -922,6 +1043,12 @@ const drawerPdfUrl = ref('')
 const loadingDrawerPdf = ref(false)
 const drawerPdfError = ref('')
 const downloadingDrawer = ref(false)
+
+// 合并同名供应商弹窗状态
+const mergeDialogVisible = ref(false)
+const mergeCanonical = ref('')
+const mergeAliases = ref<string[]>([])
+const savingMerge = ref(false)
 
 const categoryList = computed(() => {
   const fromDb = db.value?.categories?.length ? db.value.categories : [...INVOICE_CATEGORIES]
@@ -1182,6 +1309,27 @@ const sameVendorCount = computed(() => {
   return db.value.records.filter(r => r.companyKey === activeRecord.value?.companyKey).length
 })
 
+const allVendorOptions = computed(() => {
+  const map = new Map<string, { company: string; count: number }>()
+  for (const r of spendRecords.value) {
+    const key = normalizeCompanyKey(r.companyKey || r.company)
+    if (!key) continue
+    const cur = map.get(key) || { company: r.company || key, count: 0 }
+    cur.count += 1
+    map.set(key, cur)
+  }
+  return Array.from(map.entries())
+    .map(([companyKey, v]) => ({ companyKey, company: v.company, count: v.count }))
+    .sort((a, b) => b.count - a.count || a.company.localeCompare(b.company))
+})
+
+const vendorAliasEntries = computed(() => {
+  const map = db.value?.vendorAliasMap || {}
+  return Object.entries(map)
+    .map(([aliasKey, canonical]) => ({ aliasKey, canonical }))
+    .sort((a, b) => a.canonical.localeCompare(b.canonical) || a.aliasKey.localeCompare(b.aliasKey))
+})
+
 function toggleCategoryFilter(cat: string) {
   selectedCategory.value = selectedCategory.value === cat ? 'all' : cat
 }
@@ -1295,6 +1443,62 @@ function openInvoiceDrawer(record: InvoiceDbRecord) {
   applyToSameVendor.value = Boolean(record.companyKey)
   drawerVisible.value = true
   loadDrawerPdf(record)
+}
+
+function openMergeDialog(prefillCompany?: string) {
+  mergeCanonical.value = prefillCompany?.trim() || ''
+  mergeAliases.value = []
+  mergeDialogVisible.value = true
+}
+
+async function submitVendorMerge() {
+  if (!db.value) return
+  const canonical = mergeCanonical.value.trim()
+  const canonicalKey = normalizeCompanyKey(canonical)
+  const aliases = mergeAliases.value.filter(k => normalizeCompanyKey(k) !== canonicalKey)
+
+  if (!canonical) {
+    ElMessage.warning('请填写或选择标准供应商名称')
+    return
+  }
+  if (aliases.length === 0) {
+    ElMessage.warning('请至少选择一个与标准名称不同的别名')
+    return
+  }
+
+  savingMerge.value = true
+  try {
+    const res = applyVendorMergeInDb(db.value, canonical, aliases)
+    await saveInvoiceDb(props.password, db.value)
+    ElMessage.success(`已合并 ${res.updatedRecords} 张发票至「${canonical}」并记住规则`)
+    mergeAliases.value = []
+  } catch (err: any) {
+    if (err instanceof DashboardApiError && err.status === 401) {
+      emit('auth-expired')
+      return
+    }
+    ElMessage.error(err?.message || '保存合并规则失败')
+  } finally {
+    savingMerge.value = false
+  }
+}
+
+async function removeAliasRule(aliasKey: string) {
+  if (!db.value?.vendorAliasMap) return
+  savingMerge.value = true
+  try {
+    delete db.value.vendorAliasMap[aliasKey]
+    await saveInvoiceDb(props.password, db.value)
+    ElMessage.success(`已移除规则 ${aliasKey}`)
+  } catch (err: any) {
+    if (err instanceof DashboardApiError && err.status === 401) {
+      emit('auth-expired')
+      return
+    }
+    ElMessage.error(err?.message || '移除规则失败')
+  } finally {
+    savingMerge.value = false
+  }
 }
 
 async function saveCategoryEdit() {

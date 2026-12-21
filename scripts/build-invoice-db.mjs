@@ -355,6 +355,9 @@ function main() {
     ...DEFAULT_VENDOR_CATEGORY_MAP,
     ...((existingDb && existingDb.vendorCategoryMap) || {})
   }
+  const vendorAliasMap = {
+    ...((existingDb && existingDb.vendorAliasMap) || {})
+  }
 
   const pdfEntries = []
   const xlsxPaths = []
@@ -411,7 +414,11 @@ function main() {
     const fromExcel = excelIndex.get(item.filename.toLowerCase()) || null
     if (fromExcel) stats.excelEnriched++
 
-    const company = (fromExcel && fromExcel.company) || (fromName && fromName.company) || ''
+    const rawCompany = (fromExcel && fromExcel.company) || (fromName && fromName.company) || ''
+    const rawCompanyKey = normalizeCompanyKey(rawCompany)
+    const aliasedCompany =
+      rawCompanyKey && vendorAliasMap[rawCompanyKey] ? String(vendorAliasMap[rawCompanyKey]).trim() : rawCompany
+    const company = aliasedCompany || rawCompany
     const companyKey = normalizeCompanyKey(company)
     const invoiceDate = (fromExcel && fromExcel.invoiceDate) || (fromName && fromName.invoiceDate) || ''
     const invoiceMonth =
@@ -491,6 +498,7 @@ function main() {
     updatedAt: now,
     categories: CATEGORIES,
     vendorCategoryMap,
+    vendorAliasMap,
     records
   }
 
