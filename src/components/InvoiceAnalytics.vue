@@ -132,6 +132,17 @@
             >
               待分类 ({{ unclassifiedInScopeCount }})
             </el-button>
+
+            <el-button
+              v-if="missingVendorInScopeCount > 0"
+              size="small"
+              class="!ml-0"
+              :type="onlyMissingVendor ? 'primary' : 'default'"
+              :plain="onlyMissingVendor"
+              @click="toggleMissingVendor"
+            >
+              无供应商 ({{ missingVendorInScopeCount }})
+            </el-button>
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
@@ -771,6 +782,27 @@
 
           <div class="pt-2.5 border-t border-[color:var(--rf-border)] flex flex-col gap-2.5">
             <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm text-[color:var(--rf-text-muted)] w-[72px] shrink-0">供应商</span>
+              <el-select
+                v-model="editCompany"
+                filterable
+                allow-create
+                default-first-option
+                clearable
+                placeholder="选择已有供应商或输入名称"
+                class="flex-1 min-w-[160px]"
+                size="default"
+              >
+                <el-option
+                  v-for="v in allVendorOptions"
+                  :key="v.companyKey"
+                  :label="`${v.company} (${v.count} 张)`"
+                  :value="v.company"
+                />
+              </el-select>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
               <span class="text-sm text-[color:var(--rf-text-muted)] w-[72px] shrink-0">所属大类</span>
               <el-select v-model="editCategory" class="flex-1 min-w-[160px]" size="default">
                 <el-option
@@ -866,11 +898,91 @@
     <el-dialog
       v-model="mergeDialogVisible"
       title="合并同名供应商"
-      :width="isMobile ? '94%' : '540px'"
+      :width="isMobile ? '94%' : '580px'"
       :lock-scroll="false"
       append-to-body
     >
       <div class="flex flex-col gap-4">
+        <!-- AI 智能识别合并建议 -->
+        <div class="rounded-[10px] bg-[color:var(--rf-surface)] border border-[color:var(--rf-border)] p-3 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2 flex-nowrap">
+            <span class="text-sm font-medium text-[color:var(--rf-text)] truncate">AI 同名识别建议</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <el-button
+                v-if="aiSuggestions.length > 1"
+                size="small"
+                class="!ml-0"
+                :loading="savingMerge"
+                @click="acceptAllAiSuggestions"
+              >
+                全部采纳 ({{ aiSuggestions.length }})
+              </el-button>
+              <el-button
+                size="small"
+                class="!ml-0"
+                :loading="loadingAiSuggestions"
+                :disabled="allVendorOptions.length < 2"
+                @click="runAiVendorSuggestions"
+              >
+                {{ aiSuggestions.length > 0 ? '重新识别' : 'AI 识别建议' }}
+              </el-button>
+            </div>
+          </div>
+
+          <div v-if="aiSuggestionError" class="text-xs text-red-600">
+            {{ aiSuggestionError }}
+          </div>
+
+          <div
+            v-else-if="aiSuggestionsChecked && aiSuggestions.length === 0 && !loadingAiSuggestions"
+            class="text-xs text-[color:var(--rf-text-muted)]"
+          >
+            未发现需要合并的同名供应商。
+          </div>
+
+          <div v-else-if="aiSuggestions.length > 0" class="max-h-[210px] overflow-y-auto flex flex-col gap-2 pr-1">
+            <div
+              v-for="s in aiSuggestions"
+              :key="s.id"
+              class="p-2.5 rounded-lg bg-white border border-[color:var(--rf-border)] flex flex-col gap-1.5"
+            >
+              <div class="flex items-baseline justify-between gap-2">
+                <div class="min-w-0">
+                  <span class="text-sm font-semibold text-[color:var(--rf-text)]">{{ s.canonical }}</span>
+                  <span class="text-xs text-[color:var(--rf-text-muted)] ml-2">{{ s.reason }}</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    class="text-xs text-[color:var(--rf-text-muted)] hover:text-[color:var(--rf-text)]"
+                    :disabled="savingMerge"
+                    @click="dismissAiSuggestion(s.id)"
+                  >
+                    忽略
+                  </button>
+                  <button
+                    type="button"
+                    class="text-xs font-medium text-blue-600 hover:underline"
+                    :disabled="savingMerge"
+                    @click="acceptAiSuggestion(s)"
+                  >
+                    采纳合并
+                  </button>
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-1">
+                <span
+                  v-for="name in s.aliasNames"
+                  :key="name"
+                  class="inline-block px-2 py-0.5 rounded bg-[color:var(--rf-surface)] border border-[color:var(--rf-border)] text-xs text-[color:var(--rf-text-muted)]"
+                >
+                  {{ name }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="flex flex-col gap-3">
           <div class="grid grid-cols-1 sm:grid-cols-[88px_1fr] items-baseline gap-2">
             <span class="text-sm text-[color:var(--rf-text-muted)]">标准名称</span>
@@ -977,11 +1089,14 @@ import {
   getRecordYear,
   isSpendDocType,
   normalizeCompanyKey,
+  resolveVendorAlias,
   saveInvoiceDb,
   type DateBasis,
   type InvoiceDbFile,
   type InvoiceDbRecord
 } from '../lib/invoiceDb'
+import { suggestVendorMergesByGemini, type VendorMergeSuggestion } from '../lib/gemini'
+import { getApiKeys, getModelId } from '../lib/storage'
 import {
   exportAnalyticsExcel,
   runInvoiceAudit
@@ -1025,6 +1140,7 @@ const hasLoadedOnce = ref(false)
 const selectedYear = ref<string>('all')
 const selectedMonth = ref<string>('all')
 const selectedCategory = ref<string>('all')
+const onlyMissingVendor = ref(false)
 const searchQuery = ref('')
 const dateBasis = ref<DateBasis>('invoice')
 const rightChartTab = ref<'monthly' | 'vendors' | 'pivot' | 'audit'>('monthly')
@@ -1034,6 +1150,7 @@ const visibleLimit = ref(50)
 // 抽屉与改分类状态
 const drawerVisible = ref(false)
 const activeRecord = ref<InvoiceDbRecord | null>(null)
+const editCompany = ref('')
 const editCategory = ref('待分类')
 const editNote = ref('')
 const applyToSameVendor = ref(true)
@@ -1049,6 +1166,12 @@ const mergeDialogVisible = ref(false)
 const mergeCanonical = ref('')
 const mergeAliases = ref<string[]>([])
 const savingMerge = ref(false)
+
+// AI 合并建议状态
+const loadingAiSuggestions = ref(false)
+const aiSuggestions = ref<VendorMergeSuggestion[]>([])
+const aiSuggestionsChecked = ref(false)
+const aiSuggestionError = ref('')
 
 const categoryList = computed(() => {
   const fromDb = db.value?.categories?.length ? db.value.categories : [...INVOICE_CATEGORIES]
@@ -1089,6 +1212,10 @@ const unclassifiedInScopeCount = computed(() => {
   return yearScopedRecords.value.filter(r => r.category === '待分类').length
 })
 
+const missingVendorInScopeCount = computed(() => {
+  return yearScopedRecords.value.filter(r => !r.company?.trim()).length
+})
+
 /** 全条件筛选后的明细记录 */
 const filteredRecords = computed(() => {
   const list = yearScopedRecords.value.filter(r => {
@@ -1097,6 +1224,9 @@ const filteredRecords = computed(() => {
       if (!ym || ym.slice(5, 7) !== selectedMonth.value) return false
     }
     if (selectedCategory.value !== 'all' && r.category !== selectedCategory.value) {
+      return false
+    }
+    if (onlyMissingVendor.value && r.company?.trim()) {
       return false
     }
     return true
@@ -1118,6 +1248,7 @@ const hasActiveFilters = computed(() => {
   return (
     selectedMonth.value !== 'all' ||
     selectedCategory.value !== 'all' ||
+    onlyMissingVendor.value ||
     Boolean(searchQuery.value.trim())
   )
 })
@@ -1342,6 +1473,10 @@ function toggleUnclassified() {
   selectedCategory.value = selectedCategory.value === '待分类' ? 'all' : '待分类'
 }
 
+function toggleMissingVendor() {
+  onlyMissingVendor.value = !onlyMissingVendor.value
+}
+
 function filterByVendor(company: string) {
   searchQuery.value = searchQuery.value === company ? '' : company
 }
@@ -1357,6 +1492,7 @@ function applyPivotCell(ym: string, cat: string) {
 function resetFilters() {
   selectedMonth.value = 'all'
   selectedCategory.value = 'all'
+  onlyMissingVendor.value = false
   searchQuery.value = ''
 }
 
@@ -1438,6 +1574,7 @@ async function loadDrawerPdf(record: InvoiceDbRecord) {
 
 function openInvoiceDrawer(record: InvoiceDbRecord) {
   activeRecord.value = record
+  editCompany.value = record.company || ''
   editCategory.value = record.category || '待分类'
   editNote.value = record.note || ''
   applyToSameVendor.value = Boolean(record.companyKey)
@@ -1448,7 +1585,82 @@ function openInvoiceDrawer(record: InvoiceDbRecord) {
 function openMergeDialog(prefillCompany?: string) {
   mergeCanonical.value = prefillCompany?.trim() || ''
   mergeAliases.value = []
+  aiSuggestionError.value = ''
   mergeDialogVisible.value = true
+}
+
+async function runAiVendorSuggestions() {
+  const keys = getApiKeys()
+  if (keys.length === 0) {
+    ElMessage.warning('请先在「设置」页配置 Gemini API Key')
+    return
+  }
+  loadingAiSuggestions.value = true
+  aiSuggestionError.value = ''
+  aiSuggestionsChecked.value = false
+  try {
+    const list = await suggestVendorMergesByGemini({
+      apiKey: keys[0],
+      modelId: getModelId(),
+      vendors: allVendorOptions.value
+    })
+    aiSuggestions.value = list
+    aiSuggestionsChecked.value = true
+    if (list.length > 0) {
+      ElMessage.success(`AI 识别出 ${list.length} 组可合并的同名供应商`)
+    }
+  } catch (err: any) {
+    aiSuggestionError.value = err?.message || 'AI 识别失败，请稍后重试'
+  } finally {
+    loadingAiSuggestions.value = false
+  }
+}
+
+function dismissAiSuggestion(id: string) {
+  aiSuggestions.value = aiSuggestions.value.filter(s => s.id !== id)
+}
+
+async function acceptAiSuggestion(s: VendorMergeSuggestion) {
+  if (!db.value) return
+  savingMerge.value = true
+  try {
+    const res = applyVendorMergeInDb(db.value, s.canonical, s.aliasKeys)
+    await saveInvoiceDb(props.password, db.value)
+    dismissAiSuggestion(s.id)
+    ElMessage.success(`已合并 ${res.updatedRecords} 张发票至「${s.canonical}」`)
+  } catch (err: any) {
+    if (err instanceof DashboardApiError && err.status === 401) {
+      emit('auth-expired')
+      return
+    }
+    ElMessage.error(err?.message || '采纳合并失败')
+  } finally {
+    savingMerge.value = false
+  }
+}
+
+async function acceptAllAiSuggestions() {
+  if (!db.value || aiSuggestions.value.length === 0) return
+  savingMerge.value = true
+  try {
+    let totalUpdated = 0
+    for (const s of aiSuggestions.value) {
+      const res = applyVendorMergeInDb(db.value, s.canonical, s.aliasKeys)
+      totalUpdated += res.updatedRecords
+    }
+    await saveInvoiceDb(props.password, db.value)
+    const count = aiSuggestions.value.length
+    aiSuggestions.value = []
+    ElMessage.success(`已全部采纳 ${count} 组建议，合并 ${totalUpdated} 张发票`)
+  } catch (err: any) {
+    if (err instanceof DashboardApiError && err.status === 401) {
+      emit('auth-expired')
+      return
+    }
+    ElMessage.error(err?.message || '批量合并失败')
+  } finally {
+    savingMerge.value = false
+  }
 }
 
 async function submitVendorMerge() {
@@ -1506,7 +1718,21 @@ async function saveCategoryEdit() {
   savingDb.value = true
   try {
     const target = activeRecord.value
-    const newCat = editCategory.value || '待分类'
+    const resolvedVendor = resolveVendorAlias(editCompany.value.trim(), db.value.vendorAliasMap)
+    target.company = resolvedVendor.company
+    target.companyKey = resolvedVendor.companyKey
+
+    // 若原本是待分类且刚补录了已有分类规则的供应商，自动带出其默认大类
+    let newCat = editCategory.value || '待分类'
+    if (
+      newCat === '待分类' &&
+      target.companyKey &&
+      db.value.vendorCategoryMap?.[target.companyKey]
+    ) {
+      newCat = db.value.vendorCategoryMap[target.companyKey]
+      editCategory.value = newCat
+    }
+
     const now = Date.now()
     let updatedCount = 0
 
@@ -1533,7 +1759,7 @@ async function saveCategoryEdit() {
     ElMessage.success(
       updatedCount > 1
         ? `已保存并同步归类 ${updatedCount} 张「${target.company}」发票`
-        : '已保存分类修改'
+        : '已保存修改'
     )
   } catch (err: any) {
     if (err instanceof DashboardApiError && err.status === 401) {
@@ -1570,7 +1796,7 @@ async function downloadDrawerFile() {
   }
 }
 
-watch([selectedYear, selectedMonth, selectedCategory, searchQuery, dateBasis], () => {
+watch([selectedYear, selectedMonth, selectedCategory, onlyMissingVendor, searchQuery, dateBasis], () => {
   visibleLimit.value = 50
 })
 

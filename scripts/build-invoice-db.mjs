@@ -414,7 +414,12 @@ function main() {
     const fromExcel = excelIndex.get(item.filename.toLowerCase()) || null
     if (fromExcel) stats.excelEnriched++
 
-    const rawCompany = (fromExcel && fromExcel.company) || (fromName && fromName.company) || ''
+    const prev = existingByPath.get(item.relPath)
+    const rawCompany =
+      (fromExcel && fromExcel.company) ||
+      (fromName && fromName.company) ||
+      (prev && prev.company) ||
+      ''
     const rawCompanyKey = normalizeCompanyKey(rawCompany)
     const aliasedCompany =
       rawCompanyKey && vendorAliasMap[rawCompanyKey] ? String(vendorAliasMap[rawCompanyKey]).trim() : rawCompany
@@ -443,7 +448,6 @@ function main() {
       if (tva !== null) tva = -Math.abs(tva)
     }
 
-    const prev = existingByPath.get(item.relPath)
     const draft = {
       id: (prev && prev.id) || makeRecordId(item.relPath),
       path: item.relPath,

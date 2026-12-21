@@ -744,3 +744,154 @@ ${JSON.stringify(
     return fallbackReconcile()
   }
 }
+
+export type VendorMergeSuggestion = {
+  id: string
+  canonical: string
+  aliasKeys: string[]
+  aliasNames: string[]
+  reason: string
+}
+
+/**
+ * 调用大模型分析现有供应商名称列表，识别同名/中法双语/大小写/缩写/公司后缀变体，给出合并建议。
+ */
+export async function suggestVendorMergesByGemini(opts: {
+  apiKey: string
+  modelId: GeminiModelId
+  vendors: Array<{ company: string; companyKey: string; count: number }>
+}): Promise<VendorMergeSuggestion[]> {
+  const { apiKey, modelId, vendors } = opts
+  if (vendors.length < 2) return []
+
+  // 按出现频次排序，最多送入前 300 家供应商以保证响应速度与准确率
+  const scoped = [...vendors]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 300)
+
+  const listText = scoped
+    .map((v, i) => `${i + 1}. "${v.company}" (${v.count}张)`)
+    .join('\n')
+
+  const prompt = `你是一名熟悉法国餐饮采购与中法双语发票的财务数据治理专家。
+下面是一份现有发票数据库中的供应商名称列表（附带发票张数）。
+请找出其中**明确属于同一家实际公司/品牌**的不同写法（例如：大小写差异、空格差异、拼写笔误、法语公司后缀 SAS/SARL/EURL/SA 差异、中法双语混写如 "Europe China" 与 "吉运公司 Sarl Europe China"、品牌简称与全称如 "UBEREATS" 与 "Uber Eats France SAS"、"La Fourchett" 与 "TheFork"）。
+
+【严格要求】
+1. 宁缺毋滥：只有高度确信是同一家公司时才归为一组，绝不把不同公司硬凑在一起。
+2. 每组至少包含 2 个来自下方列表的原始名称。
+3. 为每组选定一个最简洁清晰、最适合作为标准展示名的 canonical（优先选用列表中频次最高或最规范的名称）。
+4. aliases 数组中必须**原封不动**填写下方列表中对应的原始名称（不含序号和张数），且包含该组所有要归并到 canonical 的别名（可不含与 canonical 完全一致的那一项）。
+5. 只输出合法 JSON，不要包裹 Markdown 代码块，不要输出任何额外解释。
+
+返回格式：
+{
+  "groups": [
+    {
+      "canonical": "Uber Eats France SAS",
+      "aliases": ["UBEREATS", "Uber Eats"],
+      "reason": "品牌简称与法语公司全称"
+    }
+  ]
+}
+
+供应商列表：
+${listText}`
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    modelId
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`
+
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: buildGenerationConfig(modelId, {
+      temperature: 0.1,
+      responseMimeType: 'application/json'
+    })
+  }
+
+  const resp = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    },
+    60000
+  )
+
+  if (!resp.ok) {
+    const raw = await resp.text().catch(() => '')
+    let payload: any = null
+    try {
+      payload = JSON.parse(raw)
+    } catch {
+      // ignore
+    }
+    throw new GeminiApiError(
+      payload?.error?.message || `Gemini 请求失败 (${resp.status})`,
+      {
+        status: resp.status,
+        retryAfterSeconds: parseRetryAfterSeconds(payload, raw),
+        raw
+      }
+    )
+  }
+
+  const json = await resp.json()
+  const text = extractResponseText(json)
+  const parsedRes = safeJsonParse<any>(text)
+  if (!parsedRes.ok) {
+    throw new Error(`AI 返回格式解析失败：${parsedRes.error}`)
+  }
+  const parsed = parsedRes.value
+  const rawGroups: any[] = Array.isArray(parsed?.groups)
+    ? parsed.groups
+    : Array.isArray(parsed)
+      ? parsed
+      : []
+
+  const keyToVendor = new Map<string, { company: string; companyKey: string; count: number }>()
+  for (const v of scoped) {
+    keyToVendor.set(v.companyKey, v)
+  }
+  const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toUpperCase()
+
+  const results: VendorMergeSuggestion[] = []
+  const usedAliasKeys = new Set<string>()
+
+  rawGroups.forEach((g, idx) => {
+    const canonical = String(g?.canonical || '').trim()
+    if (!canonical) return
+    const canonicalKey = norm(canonical)
+
+    const rawAliases: string[] = Array.isArray(g?.aliases) ? g.aliases.map(String) : []
+    const validKeys: string[] = []
+    const validNames: string[] = []
+
+    for (const rawAlias of rawAliases) {
+      const k = norm(rawAlias)
+      if (!k || k === canonicalKey || usedAliasKeys.has(k)) continue
+      const matched = keyToVendor.get(k)
+      if (!matched) continue
+      usedAliasKeys.add(k)
+      validKeys.push(matched.companyKey)
+      validNames.push(matched.company)
+    }
+
+    // 若列表里还有与 canonicalKey 匹配的原名，确认有效；否则至少需要 2 个不同别名才值得合并
+    const hasCanonicalInList = keyToVendor.has(canonicalKey)
+    if (validKeys.length === 0) return
+    if (!hasCanonicalInList && validKeys.length < 2) return
+
+    results.push({
+      id: `ai-merge-${idx}-${canonicalKey}`,
+      canonical,
+      aliasKeys: validKeys,
+      aliasNames: validNames,
+      reason: String(g?.reason || '同名变体').trim()
+    })
+  })
+
+  return results
+}
