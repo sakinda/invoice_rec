@@ -611,6 +611,7 @@
                 v-for="row in visibleRecords"
                 :key="row.id"
                 class="border-b border-[color:var(--rf-border)] last:border-b-0 hover:bg-blue-50/40 cursor-pointer transition-colors"
+                :class="activeRecord?.id === row.id ? 'bg-blue-50/60' : ''"
                 @click="openInvoiceDrawer(row)"
               >
                 <td class="py-2.5 px-4 tabular-nums whitespace-nowrap text-[color:var(--rf-text-muted)]">
@@ -660,6 +661,7 @@
             :key="row.id"
             type="button"
             class="w-full px-3.5 py-3 text-left flex flex-col gap-1 active:bg-slate-50 transition-colors min-w-0"
+            :class="activeRecord?.id === row.id ? 'bg-blue-50/60' : ''"
             @click="openInvoiceDrawer(row)"
           >
             <div class="flex items-baseline justify-between gap-2 min-w-0">
@@ -713,6 +715,8 @@
       direction="rtl"
       :size="isMobile ? '100%' : 'min(92vw, 880px)'"
       :with-header="true"
+      :lock-scroll="false"
+      append-to-body
       destroy-on-close
     >
       <template #header>
