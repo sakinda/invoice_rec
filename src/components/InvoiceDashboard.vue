@@ -45,11 +45,68 @@
       </el-card>
     </div>
 
-    <!-- 已解锁：PC 端双栏分屏视图 -->
-    <div
-      v-else-if="!isMobile"
-      class="flex gap-4 h-[calc(100vh-195px)] min-h-[540px]"
-    >
+    <!-- 已解锁：顶部「目录 | 统计」双视图切换 -->
+    <div v-else class="flex flex-col gap-3 min-w-0">
+      <div class="flex items-center justify-between gap-2 flex-nowrap">
+        <div
+          class="inline-flex items-center p-1 rounded-[10px] bg-white border border-[color:var(--rf-border)] shadow-[var(--rf-shadow-card)] shrink-0"
+          role="tablist"
+          aria-label="看板视图切换"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeView === 'directory'"
+            class="px-4 py-1.5 text-sm rounded-[7px] transition-colors whitespace-nowrap"
+            :class="
+              activeView === 'directory'
+                ? 'bg-[color:var(--rf-accent)] text-white font-medium'
+                : 'text-[color:var(--rf-text-muted)] hover:text-[color:var(--rf-text)]'
+            "
+            @click="activeView = 'directory'"
+          >
+            目录
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeView === 'analytics'"
+            class="px-4 py-1.5 text-sm rounded-[7px] transition-colors whitespace-nowrap"
+            :class="
+              activeView === 'analytics'
+                ? 'bg-[color:var(--rf-accent)] text-white font-medium'
+                : 'text-[color:var(--rf-text-muted)] hover:text-[color:var(--rf-text)]'
+            "
+            @click="activeView = 'analytics'"
+          >
+            统计
+          </button>
+        </div>
+
+        <el-button
+          v-if="activeView === 'analytics'"
+          size="small"
+          class="!ml-0 shrink-0"
+          @click="logout"
+        >
+          锁定
+        </el-button>
+      </div>
+
+      <!-- 视图 B：统计分析看板 -->
+      <InvoiceAnalytics
+        v-show="activeView === 'analytics'"
+        :password="password"
+        :is-mobile="isMobile"
+        :active="active && activeView === 'analytics'"
+        @auth-expired="onAnalyticsAuthExpired"
+      />
+
+      <!-- 视图 A：原有目录看板（PC 端双栏分屏视图） -->
+      <div
+        v-if="activeView === 'directory' && !isMobile"
+        class="flex gap-4 h-[calc(100vh-240px)] min-h-[520px]"
+      >
       <!-- PC 左侧常驻目录栏 -->
       <div class="w-[340px] lg:w-[390px] shrink-0 flex flex-col bg-white border border-[color:var(--rf-border)] rounded-[12px] shadow-[var(--rf-shadow-card)] overflow-hidden">
         <div class="px-3.5 py-3 border-b border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-nowrap shrink-0">
@@ -225,8 +282,8 @@
       </div>
     </div>
 
-    <!-- 已解锁：移动端 / iOS 自适应视图 -->
-    <div v-else class="flex flex-col gap-3">
+      <!-- 视图 A：原有目录看板（移动端 / iOS 自适应视图） -->
+      <div v-else-if="activeView === 'directory'" class="flex flex-col gap-3">
       <!-- 移动端状态 A：未选发票，全屏展示文件夹目录 -->
       <div
         v-if="!selectedFile"
@@ -444,6 +501,7 @@
           </div>
         </div>
       </el-drawer>
+      </div>
     </div>
 
     <!-- 多 Excel 合并弹窗 -->
@@ -483,6 +541,7 @@ import DirectoryTreeNode from './DirectoryTreeNode.vue'
 import PdfCanvasViewer from './PdfCanvasViewer.vue'
 import ExcelMergerDialog from './ExcelMergerDialog.vue'
 import PdfCompressDialog from './PdfCompressDialog.vue'
+import InvoiceAnalytics from './InvoiceAnalytics.vue'
 
 const props = defineProps<{
   active: boolean
@@ -512,6 +571,7 @@ const drawerVisible = ref(false)
 const mergerVisible = ref(false)
 const compressVisible = ref(false)
 const reverseOrder = ref(true)
+const activeView = ref<'directory' | 'analytics'>('directory')
 
 // 响应式屏幕断点检测（< 768px 切换为移动端抽屉交互）
 const isMobile = ref(false)
@@ -691,6 +751,11 @@ function logout() {
   previewUrl.value = ''
   drawerVisible.value = false
   ElMessage.info('已锁定发票看板')
+}
+
+function onAnalyticsAuthExpired() {
+  logout()
+  authError.value = '访问密码已失效，请重新输入'
 }
 
 async function selectFile(node: InvoiceTreeNode) {
