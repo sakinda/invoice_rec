@@ -1,26 +1,41 @@
 <template>
   <el-card class="rf-card">
     <template #header>
-      <div class="flex items-center justify-between gap-2 flex-nowrap">
+      <!-- Step 1 顶栏 -->
+      <div v-if="step === 1" class="flex items-center justify-between gap-2 flex-nowrap">
+        <span class="truncate">1. 导入发票文件</span>
+        <el-button size="small" class="!ml-0 shrink-0" @click="emit('open-merger')">
+          合并 Excel
+        </el-button>
+      </div>
+
+      <!-- Step 2 顶栏 -->
+      <div v-else class="flex items-center justify-between gap-2 flex-nowrap">
         <div class="flex items-baseline gap-2 min-w-0">
-          <span class="truncate">PDF 预处理器</span>
+          <span class="truncate">
+            2. {{ fileItems.length > 0 ? '核对待处理文件' : '拆分与排序' }}
+          </span>
           <span
             v-if="pages.length > 0"
             class="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold tabular-nums shrink-0 whitespace-nowrap"
           >
             {{ alivePageCount }} 页 → {{ displayGroups.length }} 份
           </span>
+          <span
+            v-else-if="fileItems.length > 0"
+            class="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold tabular-nums shrink-0 whitespace-nowrap"
+          >
+            {{ activeFileCount }} / {{ fileItems.length }} 份
+          </span>
         </div>
 
         <el-button
-          v-if="pages.length > 0"
-          type="primary"
           size="small"
           class="!ml-0 shrink-0"
-          :disabled="busy || displayGroups.length === 0"
-          @click="confirmSplit"
+          :disabled="busy"
+          @click="emit('back-to-import')"
         >
-          拆分生成 {{ displayGroups.length }} 份
+          重新选择
         </el-button>
       </div>
     </template>
@@ -44,259 +59,313 @@
         @change="onPickPdf"
       />
 
-      <!-- 导入区（有待拆分页面时降级为中性按钮，保证单视图仅 1 个主色按钮） -->
-      <div class="rf-dropzone p-4 md:p-5 flex items-center justify-between gap-3 flex-wrap">
-        <div class="flex flex-col gap-0.5 min-w-0">
-          <div class="text-[15px] font-medium text-[color:var(--rf-text)]">导入 PDF、文件夹或压缩包</div>
-          <div class="text-[13px] text-[color:var(--rf-text-muted)]">支持递归遍历子目录及自动解压 ZIP / 7Z / RAR</div>
-        </div>
-        <div class="flex items-center gap-2 shrink-0 flex-nowrap">
-          <el-button :disabled="busy" @click="openFolderPicker">选择文件夹</el-button>
-          <el-button
-            :type="pages.length > 0 || fileItems.length > 0 ? 'default' : 'primary'"
-            :disabled="busy"
-            @click="openPicker"
-          >
-            选择文件
-          </el-button>
-        </div>
-      </div>
-
-      <div
-        v-if="scanStatus"
-        class="rounded-xl border border-[color:var(--rf-border)] bg-[color:var(--rf-surface-low)] px-4 py-3 text-[14px] text-[color:var(--rf-text-muted)] flex items-center gap-2.5"
-      >
-        <span class="w-4 h-4 rounded-full border-2 border-[color:var(--rf-accent)] border-t-transparent animate-spin shrink-0" />
-        <span class="truncate">{{ scanStatus }}</span>
-      </div>
-
-      <div
-        v-if="importWarnings.length > 0"
-        class="rounded-xl border border-[color:var(--rf-border)] bg-[color:var(--rf-surface-low)] px-4 py-3 text-[14px] text-[color:var(--rf-text-muted)] flex flex-col gap-1"
-      >
-        <div v-for="(w, idx) in importWarnings" :key="idx" class="break-all">{{ w }}</div>
-      </div>
-
-      <!-- 多文件 / 文件夹 / 压缩包导入模式 -->
-      <div v-if="fileItems.length > 0" class="flex flex-col gap-3">
-        <div class="flex items-baseline justify-between gap-3 flex-nowrap">
-          <div class="text-[15px] font-semibold">待导入发票</div>
-          <div class="text-[14px] text-[color:var(--rf-text-muted)] tabular-nums shrink-0">
-            {{ activeFileCount }} / {{ fileItems.length }} 份
-          </div>
-        </div>
-
-        <div class="border rounded-[12px] p-3 bg-[color:var(--rf-surface-low)] flex flex-col gap-2 max-h-[380px] overflow-y-auto">
-          <div
-            v-for="it in fileItems"
-            :key="it.id"
-            class="flex items-center justify-between gap-3 border rounded-[12px] px-3.5 py-2.5 bg-white"
-            :class="it.deleted ? 'opacity-40' : ''"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="text-[15px] font-medium truncate" :title="it.file.name">{{ it.file.name }}</div>
-              <div
-                v-if="it.sourcePath && it.sourcePath !== it.file.name"
-                class="text-[13px] text-[color:var(--rf-text-muted)] truncate mt-0.5"
-                :title="it.sourcePath"
-              >
-                {{ it.sourcePath }}
-              </div>
-            </div>
-            <el-button size="small" class="shrink-0" @click="toggleFileDelete(it.id)">
-              {{ it.deleted ? '恢复' : '移除' }}
-            </el-button>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2 flex-wrap">
-          <el-button type="primary" :disabled="busy || activeFileCount === 0" @click="confirmSplit">
-            确认导入 {{ activeFileCount }} 份发票
-          </el-button>
-          <el-button :disabled="busy" @click="resetAll">恢复全部</el-button>
-        </div>
-      </div>
-
-      <!-- 单文件多页拆分模式（分组容器 + 页间缝合线） -->
-      <template v-else-if="pages.length > 0">
-        <!-- 快捷控制栏 -->
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <el-button size="small" class="!ml-0" :disabled="busy" @click="splitAll">
-              全部拆开
-            </el-button>
-            <el-button size="small" class="!ml-0" :disabled="busy" @click="mergeAll">
-              全部合并
-            </el-button>
-            <el-button size="small" class="!ml-0" :disabled="busy" @click="resetAll">
-              重置
-            </el-button>
-          </div>
-
-          <div
-            v-if="fileName"
-            class="text-[13px] text-[color:var(--rf-text-muted)] truncate max-w-full sm:max-w-[320px]"
-            :title="fileName"
-          >
-            {{ fileName }}
-          </div>
-        </div>
-
-        <!-- 所见即所得分组工作区 -->
+      <!-- ==================== Step 1：导入主视图 ==================== -->
+      <template v-if="step === 1">
         <div
-          ref="workspaceRoot"
-          class="border border-[color:var(--rf-border)] rounded-[12px] p-2.5 sm:p-4 bg-[color:var(--rf-surface-low)] min-w-0"
+          class="rf-dropzone px-5 py-9 md:py-12 flex flex-col items-center justify-center text-center gap-4 transition-colors"
+          :class="isDraggingOver ? 'bg-blue-50/60 border-blue-500' : ''"
+          @dragover.prevent="isDraggingOver = true"
+          @dragleave.prevent="isDraggingOver = false"
+          @drop.prevent="onDropFiles"
         >
-          <div
-            v-if="displayGroups.length === 0"
-            class="py-10 text-center text-[14px] text-[color:var(--rf-text-muted)]"
-          >
-            当前所有页面均已移除，可在下方点击恢复。
+          <div class="w-12 h-12 rounded-[14px] bg-blue-50 text-blue-600 flex items-center justify-center text-2xl font-semibold">
+            +
+          </div>
+          <div class="flex flex-col gap-1 max-w-md">
+            <div class="text-[16px] font-semibold text-[color:var(--rf-text)]">
+              选择 PDF、文件夹或压缩包
+            </div>
+            <div class="text-[14px] text-[color:var(--rf-text-muted)]">
+              支持多页扫描件拆分，以及 ZIP / 7Z / RAR 自动解压
+            </div>
+          </div>
+          <div class="flex items-center justify-center gap-2.5 flex-wrap pt-1">
+            <el-button type="primary" size="large" :loading="busy" @click="openPicker">
+              选择文件
+            </el-button>
+            <el-button size="large" :disabled="busy" @click="openFolderPicker">
+              选择文件夹
+            </el-button>
+          </div>
+        </div>
+
+        <div
+          v-if="scanStatus"
+          class="rounded-xl border border-[color:var(--rf-border)] bg-[color:var(--rf-surface-low)] px-4 py-3 text-[14px] text-[color:var(--rf-text-muted)] flex items-center gap-2.5"
+        >
+          <span class="w-4 h-4 rounded-full border-2 border-[color:var(--rf-accent)] border-t-transparent animate-spin shrink-0" />
+          <span class="truncate">{{ scanStatus }}</span>
+        </div>
+
+        <div
+          v-if="importWarnings.length > 0"
+          class="rounded-xl border border-[color:var(--rf-border)] bg-[color:var(--rf-surface-low)] px-4 py-3 text-[14px] text-[color:var(--rf-text-muted)] flex flex-col gap-1"
+        >
+          <div v-for="(w, idx) in importWarnings" :key="idx" class="break-all">{{ w }}</div>
+        </div>
+      </template>
+
+      <!-- ==================== Step 2：整理与拆分视图 ==================== -->
+      <template v-else>
+        <div
+          v-if="importWarnings.length > 0"
+          class="rounded-xl border border-[color:var(--rf-border)] bg-[color:var(--rf-surface-low)] px-4 py-3 text-[14px] text-[color:var(--rf-text-muted)] flex flex-col gap-1"
+        >
+          <div v-for="(w, idx) in importWarnings" :key="idx" class="break-all">{{ w }}</div>
+        </div>
+
+        <!-- 多文件 / 文件夹 / 压缩包核对清单 -->
+        <div v-if="fileItems.length > 0" class="flex flex-col gap-3">
+          <div class="border rounded-[12px] p-3 bg-[color:var(--rf-surface-low)] flex flex-col gap-2 max-h-[420px] overflow-y-auto">
+            <div
+              v-for="it in fileItems"
+              :key="it.id"
+              class="flex items-center justify-between gap-3 border rounded-[12px] px-3.5 py-2.5 bg-white"
+              :class="it.deleted ? 'opacity-40' : ''"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="text-[15px] font-medium truncate" :title="it.file.name">{{ it.file.name }}</div>
+                <div
+                  v-if="it.sourcePath && it.sourcePath !== it.file.name"
+                  class="text-[13px] text-[color:var(--rf-text-muted)] truncate mt-0.5"
+                  :title="it.sourcePath"
+                >
+                  {{ it.sourcePath }}
+                </div>
+              </div>
+              <el-button size="small" class="shrink-0" @click="toggleFileDelete(it.id)">
+                {{ it.deleted ? '恢复' : '移除' }}
+              </el-button>
+            </div>
           </div>
 
-          <div v-else :key="sortableRenderKey" class="rf-groups-flow">
-            <div
-              v-for="(group, gIdx) in displayGroups"
-              :key="group.key"
-              class="rf-group-unit"
-            >
-              <!-- 单个发票分组容器 -->
-              <div
-                class="rf-invoice-group"
-                :class="{
-                  'is-merged': group.pages.length > 1,
-                  'is-merge-preview': hoverMergeIdx === gIdx || hoverMergeIdx === gIdx - 1
-                }"
+          <!-- Step 2 底部统一流转栏 -->
+          <div class="pt-3 border-t border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-nowrap">
+            <div class="flex items-center gap-2 shrink-0">
+              <el-button size="default" class="!ml-0" :disabled="busy" @click="emit('back-to-import')">
+                ← 返回导入
+              </el-button>
+              <el-button
+                v-if="activeFileCount < fileItems.length"
+                size="default"
+                class="!ml-0 hidden sm:inline-flex"
+                :disabled="busy"
+                @click="resetAll"
               >
-                <div class="rf-group-header">
-                  <div class="rf-group-badge">
-                    <span>第 {{ gIdx + 1 }} 份</span>
-                    <span class="rf-group-pages-count">{{ group.pages.length }} 页</span>
+                恢复全部
+              </el-button>
+            </div>
+            <el-button
+              type="primary"
+              size="default"
+              class="!ml-0 shrink-0"
+              :loading="busy"
+              :disabled="busy || activeFileCount === 0"
+              @click="confirmSplit"
+            >
+              确认并进入识别 ({{ activeFileCount }} 份) →
+            </el-button>
+          </div>
+        </div>
+
+        <!-- 单文件多页拆分模式（分组容器 + 页间缝合线） -->
+        <template v-else-if="pages.length > 0">
+          <!-- 快捷控制栏 -->
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <el-button size="small" class="!ml-0" :disabled="busy" @click="splitAll">
+                全部拆开
+              </el-button>
+              <el-button size="small" class="!ml-0" :disabled="busy" @click="mergeAll">
+                全部合并
+              </el-button>
+              <el-button size="small" class="!ml-0" :disabled="busy" @click="resetAll">
+                重置
+              </el-button>
+            </div>
+
+            <div
+              v-if="fileName"
+              class="text-[13px] text-[color:var(--rf-text-muted)] truncate max-w-full sm:max-w-[320px]"
+              :title="fileName"
+            >
+              {{ fileName }}
+            </div>
+          </div>
+
+          <!-- 所见即所得分组工作区 -->
+          <div
+            ref="workspaceRoot"
+            class="border border-[color:var(--rf-border)] rounded-[12px] p-2.5 sm:p-4 bg-[color:var(--rf-surface-low)] min-w-0"
+          >
+            <div
+              v-if="displayGroups.length === 0"
+              class="py-10 text-center text-[14px] text-[color:var(--rf-text-muted)]"
+            >
+              当前所有页面均已移除，可在下方点击恢复。
+            </div>
+
+            <div v-else :key="sortableRenderKey" class="rf-groups-flow">
+              <div
+                v-for="(group, gIdx) in displayGroups"
+                :key="group.key"
+                class="rf-group-unit"
+              >
+                <!-- 单个发票分组容器 -->
+                <div
+                  class="rf-invoice-group"
+                  :class="{
+                    'is-merged': group.pages.length > 1,
+                    'is-merge-preview': hoverMergeIdx === gIdx || hoverMergeIdx === gIdx - 1
+                  }"
+                >
+                  <div class="rf-group-header">
+                    <div class="rf-group-badge">
+                      <span>第 {{ gIdx + 1 }} 份</span>
+                      <span class="rf-group-pages-count">{{ group.pages.length }} 页</span>
+                    </div>
+                  </div>
+
+                  <!-- 组内页面列表（PC 横排 / 移动端纵排） -->
+                  <div class="rf-group-pages" :data-group-index="gIdx">
+                    <template v-for="(p, pIdx) in group.pages" :key="p.id">
+                      <div class="rf-page-card" :data-page-id="p.id">
+                        <div class="rf-page-top">
+                          <span
+                            class="rf-page-num rf-page-drag"
+                            :title="isMobile ? '' : '拖拽可调整顺序'"
+                          >
+                            <span v-if="!isMobile" class="rf-drag-dots" aria-hidden="true">⋮⋮</span>
+                            原第 {{ p.originalIndex + 1 }} 页
+                          </span>
+
+                          <div class="rf-page-actions">
+                            <button
+                              type="button"
+                              class="rf-icon-btn"
+                              :disabled="aliveIndexMap.get(p.id) === 0"
+                              :title="isMobile ? '上移一页' : '前移一页'"
+                              @click="moveAlivePage(p.id, -1)"
+                            >
+                              {{ isMobile ? '↑' : '←' }}
+                            </button>
+                            <button
+                              type="button"
+                              class="rf-icon-btn"
+                              :disabled="aliveIndexMap.get(p.id) === alivePageCount - 1"
+                              :title="isMobile ? '下移一页' : '后移一页'"
+                              @click="moveAlivePage(p.id, 1)"
+                            >
+                              {{ isMobile ? '↓' : '→' }}
+                            </button>
+                            <button
+                              type="button"
+                              class="rf-icon-btn rf-icon-btn--danger"
+                              @click="toggleDelete(p.id)"
+                            >
+                              移除
+                            </button>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          class="rf-thumb-btn"
+                          :disabled="!p.thumbUrl"
+                          title="点击放大预览"
+                          @click="openZoomPreview(p)"
+                        >
+                          <img
+                            v-if="p.thumbUrl"
+                            :src="p.thumbUrl"
+                            :alt="`第 ${p.originalIndex + 1} 页`"
+                            class="w-full h-auto block rounded-[6px]"
+                          />
+                          <div
+                            v-else
+                            class="w-full aspect-[3/4] bg-slate-100 animate-pulse rounded-[6px]"
+                          />
+                        </button>
+                      </div>
+
+                      <!-- 组内两页之间的蓝色实线桥：点击拆开 -->
+                      <div v-if="pIdx < group.pages.length - 1" class="rf-intra-seam">
+                        <button
+                          type="button"
+                          class="rf-seam-pill rf-seam-pill--split"
+                          @click="toggleBreakAfter(p.id)"
+                        >
+                          {{ isMobile ? '✂ 从此处拆开' : '✂ 拆开' }}
+                        </button>
+                      </div>
+                    </template>
                   </div>
                 </div>
 
-                <!-- 组内页面列表（PC 横排 / 移动端纵排） -->
-                <div class="rf-group-pages" :data-group-index="gIdx">
-                  <template v-for="(p, pIdx) in group.pages" :key="p.id">
-                    <div class="rf-page-card" :data-page-id="p.id">
-                      <div class="rf-page-top">
-                        <span
-                          class="rf-page-num rf-page-drag"
-                          :title="isMobile ? '' : '拖拽可调整顺序'"
-                        >
-                          <span v-if="!isMobile" class="rf-drag-dots" aria-hidden="true">⋮⋮</span>
-                          原第 {{ p.originalIndex + 1 }} 页
-                        </span>
-
-                        <div class="rf-page-actions">
-                          <button
-                            type="button"
-                            class="rf-icon-btn"
-                            :disabled="aliveIndexMap.get(p.id) === 0"
-                            :title="isMobile ? '上移一页' : '前移一页'"
-                            @click="moveAlivePage(p.id, -1)"
-                          >
-                            {{ isMobile ? '↑' : '←' }}
-                          </button>
-                          <button
-                            type="button"
-                            class="rf-icon-btn"
-                            :disabled="aliveIndexMap.get(p.id) === alivePageCount - 1"
-                            :title="isMobile ? '下移一页' : '后移一页'"
-                            @click="moveAlivePage(p.id, 1)"
-                          >
-                            {{ isMobile ? '↓' : '→' }}
-                          </button>
-                          <button
-                            type="button"
-                            class="rf-icon-btn rf-icon-btn--danger"
-                            @click="toggleDelete(p.id)"
-                          >
-                            移除
-                          </button>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        class="rf-thumb-btn"
-                        :disabled="!p.thumbUrl"
-                        title="点击放大预览"
-                        @click="openZoomPreview(p)"
-                      >
-                        <img
-                          v-if="p.thumbUrl"
-                          :src="p.thumbUrl"
-                          :alt="`第 ${p.originalIndex + 1} 页`"
-                          class="w-full h-auto block rounded-[6px]"
-                        />
-                        <div
-                          v-else
-                          class="w-full aspect-[3/4] bg-slate-100 animate-pulse rounded-[6px]"
-                        />
-                      </button>
-                    </div>
-
-                    <!-- 组内两页之间的蓝色实线桥：点击拆开 -->
-                    <div v-if="pIdx < group.pages.length - 1" class="rf-intra-seam">
-                      <button
-                        type="button"
-                        class="rf-seam-pill rf-seam-pill--split"
-                        @click="toggleBreakAfter(p.id)"
-                      >
-                        {{ isMobile ? '✂ 从此处拆开' : '✂ 拆开' }}
-                      </button>
-                    </div>
-                  </template>
-                </div>
-              </div>
-
-              <!-- 两个独立分组框之间的虚线分割缝：点击合并 -->
-              <div
-                v-if="gIdx < displayGroups.length - 1"
-                class="rf-inter-seam"
-                @mouseenter="hoverMergeIdx = gIdx"
-                @mouseleave="hoverMergeIdx = null"
-              >
-                <button
-                  type="button"
-                  class="rf-seam-pill rf-seam-pill--merge"
-                  @click="toggleBreakAfter(group.pages[group.pages.length - 1].id)"
+                <!-- 两个独立分组框之间的虚线分割缝：点击合并 -->
+                <div
+                  v-if="gIdx < displayGroups.length - 1"
+                  class="rf-inter-seam"
+                  @mouseenter="hoverMergeIdx = gIdx"
+                  @mouseleave="hoverMergeIdx = null"
                 >
-                  {{ isMobile ? '＋ 合并为同一份' : '＋ 合并' }}
-                </button>
+                  <button
+                    type="button"
+                    class="rf-seam-pill rf-seam-pill--merge"
+                    @click="toggleBreakAfter(group.pages[group.pages.length - 1].id)"
+                  >
+                    {{ isMobile ? '＋ 合并为同一份' : '＋ 合并' }}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- 已移除页面回收栏 -->
-        <div
-          v-if="deletedPages.length > 0"
-          class="rounded-[10px] border border-[color:var(--rf-border)] bg-[color:var(--rf-surface)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 flex-wrap"
-        >
-          <div class="flex items-center gap-2 flex-wrap min-w-0">
-            <span class="text-[13px] font-semibold text-[color:var(--rf-text-muted)] shrink-0">
-              已移除 ({{ deletedPages.length }} 页)
-            </span>
+          <!-- 已移除页面回收栏 -->
+          <div
+            v-if="deletedPages.length > 0"
+            class="rounded-[10px] border border-[color:var(--rf-border)] bg-[color:var(--rf-surface)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 flex-wrap"
+          >
+            <div class="flex items-center gap-2 flex-wrap min-w-0">
+              <span class="text-[13px] font-semibold text-[color:var(--rf-text-muted)] shrink-0">
+                已移除 ({{ deletedPages.length }} 页)
+              </span>
+              <button
+                v-for="dp in deletedPages"
+                :key="dp.id"
+                type="button"
+                class="px-2.5 py-1 rounded-full border border-[color:var(--rf-border)] bg-white text-[13px] text-[color:var(--rf-text-muted)] hover:border-[color:var(--rf-accent)] hover:text-blue-600 transition-colors tabular-nums"
+                @click="toggleDelete(dp.id)"
+              >
+                恢复 原第 {{ dp.originalIndex + 1 }} 页
+              </button>
+            </div>
             <button
-              v-for="dp in deletedPages"
-              :key="dp.id"
               type="button"
-              class="px-2.5 py-1 rounded-full border border-[color:var(--rf-border)] bg-white text-[13px] text-[color:var(--rf-text-muted)] hover:border-[color:var(--rf-accent)] hover:text-blue-600 transition-colors tabular-nums"
-              @click="toggleDelete(dp.id)"
+              class="text-[13px] font-medium text-blue-600 hover:underline shrink-0"
+              @click="restoreAllDeleted"
             >
-              恢复 原第 {{ dp.originalIndex + 1 }} 页
+              全部恢复
             </button>
           </div>
-          <button
-            type="button"
-            class="text-[13px] font-medium text-blue-600 hover:underline shrink-0"
-            @click="restoreAllDeleted"
-          >
-            全部恢复
-          </button>
-        </div>
+
+          <!-- Step 2 底部统一流转栏 -->
+          <div class="pt-3 border-t border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-nowrap">
+            <el-button size="default" class="!ml-0 shrink-0" :disabled="busy" @click="emit('back-to-import')">
+              ← 返回导入
+            </el-button>
+            <el-button
+              type="primary"
+              size="default"
+              class="!ml-0 shrink-0"
+              :loading="busy"
+              :disabled="busy || displayGroups.length === 0"
+              @click="confirmSplit"
+            >
+              确认并进入识别 ({{ displayGroups.length }} 份) →
+            </el-button>
+          </div>
+        </template>
       </template>
     </div>
 
@@ -353,9 +422,21 @@ type FileItem = {
   deleted: boolean
 }
 
+const props = withDefaults(
+  defineProps<{
+    step?: 1 | 2
+  }>(),
+  { step: 1 }
+)
+
 const emit = defineEmits<{
+  (e: 'files-loaded', payload: { mode: 'single-pdf' | 'multi-files'; label: string; count: number }): void
   (e: 'split-ready', payload: { invoices: SplitInvoice[]; sourceName: string; pdfBytes?: ArrayBuffer }): void
+  (e: 'back-to-import'): void
+  (e: 'open-merger'): void
 }>()
+
+const isDraggingOver = ref(false)
 
 const fileName = ref('')
 const pdfBytes = ref<ArrayBuffer | null>(null)
@@ -526,6 +607,11 @@ async function loadFile(f: File, inputEl?: HTMLInputElement) {
       })
     }
     pages.value = list
+    emit('files-loaded', {
+      mode: 'single-pdf',
+      label: `${n} 页 PDF`,
+      count: n
+    })
 
     await nextTick()
     initSortables()
@@ -542,9 +628,7 @@ async function loadFile(f: File, inputEl?: HTMLInputElement) {
   }
 }
 
-async function onPickPdf(e: Event) {
-  const input = e.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
+async function handleSelectedFiles(files: File[], inputEl?: HTMLInputElement) {
   if (files.length === 0) return
 
   busy.value = true
@@ -560,7 +644,7 @@ async function onPickPdf(e: Event) {
 
     if (result.pdfs.length === 0) {
       ElMessage.error('未找到有效的 PDF 文件')
-      input.value = ''
+      if (inputEl) inputEl.value = ''
       return
     }
 
@@ -573,8 +657,8 @@ async function onPickPdf(e: Event) {
     if (result.pdfs.length === 1) {
       fileItems.value = []
       scanStatus.value = ''
-      await loadFile(result.pdfs[0].file, input)
-      input.value = ''
+      await loadFile(result.pdfs[0].file, inputEl)
+      if (inputEl) inputEl.value = ''
       return
     }
 
@@ -587,15 +671,33 @@ async function onPickPdf(e: Event) {
       sourcePath: item.sourcePath,
       deleted: false
     }))
-    input.value = ''
+    emit('files-loaded', {
+      mode: 'multi-files',
+      label: `${result.pdfs.length} 份文件`,
+      count: result.pdfs.length
+    })
+    if (inputEl) inputEl.value = ''
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     ElMessage.error(msg || '读取文件或解压失败')
-    input.value = ''
+    if (inputEl) inputEl.value = ''
   } finally {
     scanStatus.value = ''
     busy.value = false
   }
+}
+
+async function onPickPdf(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  await handleSelectedFiles(files, input)
+}
+
+async function onDropFiles(e: DragEvent) {
+  isDraggingOver.value = false
+  if (busy.value) return
+  const files = Array.from(e.dataTransfer?.files ?? [])
+  await handleSelectedFiles(files)
 }
 
 function openPicker() {
@@ -756,6 +858,19 @@ async function confirmSplit() {
     busy.value = false
   }
 }
+
+function resetWorkspace() {
+  destroySortables()
+  fileName.value = ''
+  pdfBytes.value = null
+  pages.value = []
+  fileItems.value = []
+  importWarnings.value = []
+  scanStatus.value = ''
+  hoverMergeIdx.value = null
+}
+
+defineExpose({ resetWorkspace })
 
 onBeforeUnmount(() => {
   destroySortables()

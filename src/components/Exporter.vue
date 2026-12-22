@@ -1,37 +1,83 @@
 <template>
   <el-card class="rf-card">
-    <template #header>导出 ZIP + Excel / 保存至云端</template>
+    <template #header>
+      <div class="flex items-center justify-between gap-2 flex-nowrap">
+        <div class="flex items-baseline gap-2 min-w-0">
+          <span class="truncate">4. 保存与导出</span>
+          <span class="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold tabular-nums shrink-0 whitespace-nowrap">
+            {{ savedSummary ? '已完成' : `${validInvoices.length} 份就绪` }}
+          </span>
+        </div>
+
+        <el-button
+          v-if="savedSummary"
+          size="small"
+          class="!ml-0 shrink-0"
+          :disabled="validInvoices.length === 0"
+          @click="doExport"
+        >
+          导出 ZIP
+        </el-button>
+      </div>
+    </template>
 
     <div class="flex flex-col gap-4">
-      <div class="flex items-center justify-between gap-3 flex-wrap">
-        <div class="flex items-center gap-2.5 flex-wrap">
-          <el-button type="primary" :disabled="invoices.length === 0" @click="doExport">
-            导出 zip
-          </el-button>
-          <el-button
-            type="success"
-            plain
-            :disabled="validInvoices.length === 0"
-            @click="openR2Dialog"
-          >
-            ☁️ 保存到 Cloudflare R2
-          </el-button>
-          <el-button
-            plain
-            @click="mergerDialogVisible = true"
-          >
-            📊 合并多个 Excel
-          </el-button>
+      <!-- 保存完成闭环态 -->
+      <div
+        v-if="savedSummary"
+        class="rounded-[12px] border border-[color:var(--rf-border)] bg-[color:var(--rf-surface)] px-5 py-8 flex flex-col items-center text-center gap-3.5"
+      >
+        <div class="w-12 h-12 rounded-[14px] bg-blue-50 text-blue-600 flex items-center justify-center text-2xl font-bold">
+          ✓
         </div>
-        <div class="text-xs text-[color:var(--rf-text-muted)]">
-          保存到 R2 时若目录已有 Excel 可自动追加合并；Mac 后台会自动同步到本地 iCloud
+        <div class="text-[17px] font-semibold text-[color:var(--rf-text)]">
+          已保存至 Cloudflare R2
+        </div>
+        <div class="text-[14px] text-[color:var(--rf-text-muted)] max-w-lg leading-relaxed">
+          {{ savedSummary }}
+        </div>
+        <div class="flex items-center justify-center gap-2.5 flex-wrap pt-2">
+          <el-button size="default" class="!ml-0" @click="emit('go-dashboard')">
+            前往发票看板
+          </el-button>
+          <el-button type="primary" size="default" class="!ml-0" @click="emit('start-new')">
+            开始新一批处理
+          </el-button>
         </div>
       </div>
 
-      <el-table class="rf-table" :data="previewRows" size="small" border stripe style="width: 100%">
-        <el-table-column prop="name" label="文件名预览" />
-        <el-table-column prop="col8" label="Excel 第 8 列预览" />
-      </el-table>
+      <!-- 文件名预览与流转底栏 -->
+      <template v-else>
+        <el-table class="rf-table" :data="previewRows" size="small" border stripe style="width: 100%">
+          <el-table-column prop="name" label="文件名预览" />
+          <el-table-column prop="col8" label="Excel 第 8 列预览" />
+        </el-table>
+
+        <div class="pt-3 border-t border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-nowrap">
+          <el-button size="default" class="!ml-0 shrink-0" @click="emit('back')">
+            ← 返回校对
+          </el-button>
+          <div class="flex items-center gap-2 shrink-0 flex-nowrap">
+            <el-button
+              size="default"
+              class="!ml-0"
+              :disabled="validInvoices.length === 0"
+              @click="doExport"
+            >
+              导出 ZIP
+            </el-button>
+            <el-button
+              type="primary"
+              size="default"
+              class="!ml-0"
+              :disabled="validInvoices.length === 0"
+              @click="openR2Dialog"
+            >
+              保存到云端 R2
+            </el-button>
+          </div>
+        </div>
+      </template>
     </div>
 
     <!-- 保存到 Cloudflare R2 弹窗 -->
@@ -269,6 +315,14 @@ import ExcelMergerDialog from './ExcelMergerDialog.vue'
 
 const props = defineProps<{
   invoices: SplitInvoice[]
+  savedSummary?: string
+}>()
+
+const emit = defineEmits<{
+  (e: 'back'): void
+  (e: 'saved-r2', summary: string): void
+  (e: 'go-dashboard'): void
+  (e: 'start-new'): void
 }>()
 
 const validInvoices = computed(() =>
@@ -626,6 +680,8 @@ async function startUploadToR2() {
 
     uploadDoneMsg.value = `已成功保存 ${items.length} 个文件到 Cloudflare R2${appendStatsMsg}${dbSyncMsg}！Mac 后台将在 5 分钟内自动同步至本地 iCloud。`
     ElMessage.success(`成功保存 ${items.length} 个文件到 Cloudflare R2`)
+    emit('saved-r2', uploadDoneMsg.value)
+    r2DialogVisible.value = false
     // 刷新目录列表，方便下一批紧接着追加
     loadExistingFolders().catch(() => {})
   } catch (err: any) {

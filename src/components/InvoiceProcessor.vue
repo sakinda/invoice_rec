@@ -1,14 +1,39 @@
 <template>
   <el-card class="rf-card">
-    <template #header>Gemini 语义提取</template>
+    <template #header>
+      <div class="flex items-center justify-between gap-2 flex-nowrap">
+        <div class="flex items-baseline gap-2 min-w-0">
+          <span class="truncate">3. Gemini 识别与校对</span>
+          <span class="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold tabular-nums shrink-0 whitespace-nowrap">
+            {{
+              busy
+                ? '识别中...'
+                : validCount > 0
+                  ? `${validCount}/${invoices.length} 已识别`
+                  : `待识别 ${invoices.length} 份`
+            }}
+          </span>
+        </div>
+
+        <el-button
+          v-if="validCount > 0"
+          size="small"
+          class="!ml-0 shrink-0"
+          :loading="busy"
+          :disabled="busy || invoices.length === 0"
+          @click="runExtract"
+        >
+          重新识别
+        </el-button>
+      </div>
+    </template>
 
     <div class="flex flex-col gap-4">
-      <div class="flex items-center justify-between gap-3">
-        <el-button type="primary" :disabled="busy || invoices.length === 0" @click="runExtract">开始识别</el-button>
-        <div class="text-xs text-[color:var(--rf-text-muted)] flex-1">
-          <span v-if="keyStatusMsg" class="text-[color:var(--rf-primary)]">{{ keyStatusMsg }}</span>
-          <span v-else>按顺序轮替使用 API Key；失败会记录错误信息</span>
-        </div>
+      <div
+        v-if="keyStatusMsg"
+        class="rounded-xl border border-[color:var(--rf-border)] bg-[color:var(--rf-surface-low)] px-3.5 py-2.5 text-[14px] text-[color:var(--rf-text-muted)]"
+      >
+        {{ keyStatusMsg }}
       </div>
 
       <el-table class="rf-table" :data="invoices" size="small" border stripe table-layout="fixed" style="width: 100%">
@@ -167,6 +192,35 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- Step 3 底部统一流转栏（单视图仅 1 个主色按钮） -->
+      <div class="pt-3 border-t border-[color:var(--rf-border)] flex items-center justify-between gap-2 flex-nowrap">
+        <el-button size="default" class="!ml-0 shrink-0" :disabled="busy" @click="emit('back')">
+          ← 返回整理
+        </el-button>
+
+        <el-button
+          v-if="validCount > 0"
+          type="primary"
+          size="default"
+          class="!ml-0 shrink-0"
+          :disabled="busy"
+          @click="emit('next')"
+        >
+          下一步：保存与导出 ({{ validCount }} 份) →
+        </el-button>
+        <el-button
+          v-else
+          type="primary"
+          size="default"
+          class="!ml-0 shrink-0"
+          :loading="busy"
+          :disabled="busy || invoices.length === 0"
+          @click="runExtract"
+        >
+          {{ busy ? '正在识别...' : '开始 Gemini 识别' }}
+        </el-button>
+      </div>
     </div>
 
     <!-- 经验沉淀弹窗 -->
@@ -199,6 +253,13 @@ import CandidateSelect from './CandidateSelect.vue'
 const props = defineProps<{
   invoices: SplitInvoice[]
 }>()
+
+const emit = defineEmits<{
+  (e: 'back'): void
+  (e: 'next'): void
+}>()
+
+const validCount = computed(() => props.invoices.filter(i => i.extract && !i.error).length)
 
 const busy = ref(false)
 const hasKeys = computed(() => getApiKeys().length > 0)
