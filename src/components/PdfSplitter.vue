@@ -1,8 +1,31 @@
 <template>
   <el-card class="rf-card">
-    <template #header>PDF 预处理器（拆分/排序/删除）</template>
+    <template #header>
+      <div class="flex items-center justify-between gap-2 flex-nowrap">
+        <div class="flex items-baseline gap-2 min-w-0">
+          <span class="truncate">PDF 预处理器</span>
+          <span
+            v-if="pages.length > 0"
+            class="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold tabular-nums shrink-0 whitespace-nowrap"
+          >
+            {{ alivePageCount }} 页 → {{ displayGroups.length }} 份
+          </span>
+        </div>
 
-    <div class="flex flex-col gap-4">
+        <el-button
+          v-if="pages.length > 0"
+          type="primary"
+          size="small"
+          class="!ml-0 shrink-0"
+          :disabled="busy || displayGroups.length === 0"
+          @click="confirmSplit"
+        >
+          拆分生成 {{ displayGroups.length }} 份
+        </el-button>
+      </div>
+    </template>
+
+    <div class="flex flex-col gap-4 min-w-0">
       <input
         ref="fileInput"
         class="hidden"
@@ -21,14 +44,21 @@
         @change="onPickPdf"
       />
 
-      <div class="rf-dropzone p-5 md:p-6 flex items-center justify-between gap-4 flex-wrap">
-        <div class="flex flex-col gap-1 min-w-0">
+      <!-- 导入区（有待拆分页面时降级为中性按钮，保证单视图仅 1 个主色按钮） -->
+      <div class="rf-dropzone p-4 md:p-5 flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex flex-col gap-0.5 min-w-0">
           <div class="text-[15px] font-medium text-[color:var(--rf-text)]">导入 PDF、文件夹或压缩包</div>
           <div class="text-[13px] text-[color:var(--rf-text-muted)]">支持递归遍历子目录及自动解压 ZIP / 7Z / RAR</div>
         </div>
         <div class="flex items-center gap-2 shrink-0 flex-nowrap">
           <el-button :disabled="busy" @click="openFolderPicker">选择文件夹</el-button>
-          <el-button type="primary" :disabled="busy" @click="openPicker">选择文件</el-button>
+          <el-button
+            :type="pages.length > 0 || fileItems.length > 0 ? 'default' : 'primary'"
+            :disabled="busy"
+            @click="openPicker"
+          >
+            选择文件
+          </el-button>
         </div>
       </div>
 
@@ -47,8 +77,7 @@
         <div v-for="(w, idx) in importWarnings" :key="idx" class="break-all">{{ w }}</div>
       </div>
 
-      <div v-if="fileName" class="text-[14px] text-[color:var(--rf-text-muted)]">已选择：{{ fileName }}</div>
-
+      <!-- 多文件 / 文件夹 / 压缩包导入模式 -->
       <div v-if="fileItems.length > 0" class="flex flex-col gap-3">
         <div class="flex items-baseline justify-between gap-3 flex-nowrap">
           <div class="text-[15px] font-semibold">待导入发票</div>
@@ -88,61 +117,210 @@
         </div>
       </div>
 
-      <div v-else-if="pages.length" class="flex items-center gap-2">
-        <el-button type="primary" :disabled="busy" @click="confirmSplit">拆分 PDF</el-button>
-        <el-button :disabled="busy" @click="resetAll">重置</el-button>
-        <div class="text-xs text-gray-500">拖拽页面可排序；点击“剪断/缝合”控制分组；点击“删除”丢入垃圾桶</div>
-      </div>
+      <!-- 单文件多页拆分模式（分组容器 + 页间缝合线） -->
+      <template v-else-if="pages.length > 0">
+        <!-- 快捷控制栏 -->
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <el-button size="small" class="!ml-0" :disabled="busy" @click="splitAll">
+              全部拆开
+            </el-button>
+            <el-button size="small" class="!ml-0" :disabled="busy" @click="mergeAll">
+              全部合并
+            </el-button>
+            <el-button size="small" class="!ml-0" :disabled="busy" @click="resetAll">
+              重置
+            </el-button>
+          </div>
 
-      <div v-if="pages.length" class="border rounded-[12px] p-3 md:p-4 bg-[color:var(--rf-surface-low)]">
-        <div ref="sortableRoot" class="rf-thumb-grid">
           <div
-            v-for="p in pages"
-            :key="p.id"
-            class="rf-thumb-card border rounded-[12px] p-3 md:p-4 bg-white shadow-[0px_1px_2px_rgba(15,23,42,0.04)]"
-            :class="p.deleted ? 'opacity-40' : ''"
-            :data-id="p.id"
+            v-if="fileName"
+            class="text-[13px] text-[color:var(--rf-text-muted)] truncate max-w-full sm:max-w-[320px]"
+            :title="fileName"
           >
-            <div class="text-xs text-gray-700 mb-2 flex items-center justify-between">
-              <span>Page {{ p.originalIndex + 1 }}</span>
-              <el-button size="small" type="danger" plain @click="toggleDelete(p.id)">
-                {{ p.deleted ? '恢复' : '删除' }}
-              </el-button>
-            </div>
-            <div class="w-full">
-              <img v-if="p.thumbUrl" :src="p.thumbUrl" class="w-full h-auto rounded-[8px]" />
-              <div v-else class="w-full aspect-[3/4] bg-gray-100 animate-pulse rounded-[8px]"></div>
-            </div>
+            {{ fileName }}
+          </div>
+        </div>
 
-            <div class="mt-2 flex items-center justify-between" v-if="p.isLast !== true">
-              <el-button size="small" @click="toggleBreakAfter(p.id)">
-                {{ p.breakAfter ? '缝合' : '剪断' }}
-              </el-button>
-              <div class="text-xs text-gray-500">{{ p.breakAfter ? '断开' : '连接' }}</div>
+        <!-- 所见即所得分组工作区 -->
+        <div
+          ref="workspaceRoot"
+          class="border border-[color:var(--rf-border)] rounded-[12px] p-2.5 sm:p-4 bg-[color:var(--rf-surface-low)] min-w-0"
+        >
+          <div
+            v-if="displayGroups.length === 0"
+            class="py-10 text-center text-[14px] text-[color:var(--rf-text-muted)]"
+          >
+            当前所有页面均已移除，可在下方点击恢复。
+          </div>
+
+          <div v-else :key="sortableRenderKey" class="rf-groups-flow">
+            <div
+              v-for="(group, gIdx) in displayGroups"
+              :key="group.key"
+              class="rf-group-unit"
+            >
+              <!-- 单个发票分组容器 -->
+              <div
+                class="rf-invoice-group"
+                :class="{
+                  'is-merged': group.pages.length > 1,
+                  'is-merge-preview': hoverMergeIdx === gIdx || hoverMergeIdx === gIdx - 1
+                }"
+              >
+                <div class="rf-group-header">
+                  <div class="rf-group-badge">
+                    <span>第 {{ gIdx + 1 }} 份</span>
+                    <span class="rf-group-pages-count">{{ group.pages.length }} 页</span>
+                  </div>
+                </div>
+
+                <!-- 组内页面列表（PC 横排 / 移动端纵排） -->
+                <div class="rf-group-pages" :data-group-index="gIdx">
+                  <template v-for="(p, pIdx) in group.pages" :key="p.id">
+                    <div class="rf-page-card" :data-page-id="p.id">
+                      <div class="rf-page-top">
+                        <span
+                          class="rf-page-num rf-page-drag"
+                          :title="isMobile ? '' : '拖拽可调整顺序'"
+                        >
+                          <span v-if="!isMobile" class="rf-drag-dots" aria-hidden="true">⋮⋮</span>
+                          原第 {{ p.originalIndex + 1 }} 页
+                        </span>
+
+                        <div class="rf-page-actions">
+                          <button
+                            type="button"
+                            class="rf-icon-btn"
+                            :disabled="aliveIndexMap.get(p.id) === 0"
+                            :title="isMobile ? '上移一页' : '前移一页'"
+                            @click="moveAlivePage(p.id, -1)"
+                          >
+                            {{ isMobile ? '↑' : '←' }}
+                          </button>
+                          <button
+                            type="button"
+                            class="rf-icon-btn"
+                            :disabled="aliveIndexMap.get(p.id) === alivePageCount - 1"
+                            :title="isMobile ? '下移一页' : '后移一页'"
+                            @click="moveAlivePage(p.id, 1)"
+                          >
+                            {{ isMobile ? '↓' : '→' }}
+                          </button>
+                          <button
+                            type="button"
+                            class="rf-icon-btn rf-icon-btn--danger"
+                            @click="toggleDelete(p.id)"
+                          >
+                            移除
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        class="rf-thumb-btn"
+                        :disabled="!p.thumbUrl"
+                        title="点击放大预览"
+                        @click="openZoomPreview(p)"
+                      >
+                        <img
+                          v-if="p.thumbUrl"
+                          :src="p.thumbUrl"
+                          :alt="`第 ${p.originalIndex + 1} 页`"
+                          class="w-full h-auto block rounded-[6px]"
+                        />
+                        <div
+                          v-else
+                          class="w-full aspect-[3/4] bg-slate-100 animate-pulse rounded-[6px]"
+                        />
+                      </button>
+                    </div>
+
+                    <!-- 组内两页之间的蓝色实线桥：点击拆开 -->
+                    <div v-if="pIdx < group.pages.length - 1" class="rf-intra-seam">
+                      <button
+                        type="button"
+                        class="rf-seam-pill rf-seam-pill--split"
+                        @click="toggleBreakAfter(p.id)"
+                      >
+                        {{ isMobile ? '✂ 从此处拆开' : '✂ 拆开' }}
+                      </button>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <!-- 两个独立分组框之间的虚线分割缝：点击合并 -->
+              <div
+                v-if="gIdx < displayGroups.length - 1"
+                class="rf-inter-seam"
+                @mouseenter="hoverMergeIdx = gIdx"
+                @mouseleave="hoverMergeIdx = null"
+              >
+                <button
+                  type="button"
+                  class="rf-seam-pill rf-seam-pill--merge"
+                  @click="toggleBreakAfter(group.pages[group.pages.length - 1].id)"
+                >
+                  {{ isMobile ? '＋ 合并为同一份' : '＋ 合并' }}
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <div v-if="pages.length" class="text-sm">
-        <div class="flex items-center justify-between gap-3">
-          <div class="font-medium">逻辑分组</div>
-          <div class="text-xs text-[color:var(--rf-text-muted)]">{{ groupsSummary }}</div>
+        <!-- 已移除页面回收栏 -->
+        <div
+          v-if="deletedPages.length > 0"
+          class="rounded-[10px] border border-[color:var(--rf-border)] bg-[color:var(--rf-surface)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 flex-wrap"
+        >
+          <div class="flex items-center gap-2 flex-wrap min-w-0">
+            <span class="text-[13px] font-semibold text-[color:var(--rf-text-muted)] shrink-0">
+              已移除 ({{ deletedPages.length }} 页)
+            </span>
+            <button
+              v-for="dp in deletedPages"
+              :key="dp.id"
+              type="button"
+              class="px-2.5 py-1 rounded-full border border-[color:var(--rf-border)] bg-white text-[13px] text-[color:var(--rf-text-muted)] hover:border-[color:var(--rf-accent)] hover:text-blue-600 transition-colors tabular-nums"
+              @click="toggleDelete(dp.id)"
+            >
+              恢复 原第 {{ dp.originalIndex + 1 }} 页
+            </button>
+          </div>
+          <button
+            type="button"
+            class="text-[13px] font-medium text-blue-600 hover:underline shrink-0"
+            @click="restoreAllDeleted"
+          >
+            全部恢复
+          </button>
         </div>
-        <div class="mt-2 flex gap-2 overflow-x-auto pb-1">
-          <el-tooltip v-for="(g, idx) in groups" :key="idx" placement="top" :content="formatGroupFull(g)">
-            <div class="px-3 py-2 rounded-full border bg-white text-xs font-medium whitespace-nowrap">
-              组{{ idx + 1 }}: {{ formatGroupCompact(g) }}
-            </div>
-          </el-tooltip>
-        </div>
-      </div>
+      </template>
     </div>
+
+    <!-- 单页高清放大预览弹窗 -->
+    <el-dialog
+      v-model="zoomDialogVisible"
+      :title="zoomPage ? `原第 ${zoomPage.originalIndex + 1} 页预览` : '页面预览'"
+      :width="isMobile ? '96%' : 'min(90vw, 760px)'"
+      :lock-scroll="false"
+      append-to-body
+    >
+      <div v-if="zoomPage?.thumbUrl" class="flex justify-center bg-[color:var(--rf-surface-low)] rounded-[10px] p-2 max-h-[75vh] overflow-y-auto">
+        <img
+          :src="zoomPage.thumbUrl"
+          :alt="`原第 ${zoomPage.originalIndex + 1} 页`"
+          class="max-w-full h-auto rounded-[6px] shadow-xs bg-white"
+        />
+      </div>
+    </el-dialog>
   </el-card>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Sortable from 'sortablejs'
 import { ElMessage } from 'element-plus'
 import { loadPdfPageCount, renderPdfPageToCanvas, splitPdfByGroups } from '../lib/pdf'
@@ -166,7 +344,13 @@ type PageItem = {
   deleted: boolean
   breakAfter: boolean
   thumbUrl: string
-  isLast?: boolean
+}
+
+type FileItem = {
+  id: string
+  file: File
+  sourcePath: string
+  deleted: boolean
 }
 
 const emit = defineEmits<{
@@ -181,75 +365,133 @@ const scanStatus = ref('')
 const importWarnings = ref<string[]>([])
 const fileInput = ref<HTMLInputElement | null>(null)
 const folderInput = ref<HTMLInputElement | null>(null)
+const workspaceRoot = ref<HTMLElement | null>(null)
 
-type FileItem = {
-  id: string
-  file: File
-  sourcePath: string
-  deleted: boolean
+const fileItems = ref<FileItem[]>([])
+const hoverMergeIdx = ref<number | null>(null)
+const sortableRenderKey = ref(0)
+let sortables: any[] = []
+
+// 放大预览弹窗
+const zoomDialogVisible = ref(false)
+const zoomPage = ref<PageItem | null>(null)
+
+// 响应式断点检测（< 640px 切换为移动端纵向堆叠与大热区横条）
+const isMobile = ref(false)
+let mql: MediaQueryList | null = null
+
+function updateIsMobile() {
+  isMobile.value = mql ? mql.matches : window.innerWidth < 640
 }
 
-const selectedFiles = ref<File[]>([])
-const activeFileIndex = ref(0)
-const fileItems = ref<FileItem[]>([])
+onMounted(() => {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    mql = window.matchMedia('(max-width: 639px)')
+    updateIsMobile()
+    mql.addEventListener?.('change', updateIsMobile)
+  }
+})
 
 const activeFileCount = computed(() => fileItems.value.filter(it => !it.deleted).length)
+const alivePages = computed(() => pages.value.filter(p => !p.deleted))
+const deletedPages = computed(() => pages.value.filter(p => p.deleted))
+const alivePageCount = computed(() => alivePages.value.length)
 
-const sortableRoot = ref<HTMLElement | null>(null)
-let sortable: any = null
+const aliveIndexMap = computed(() => {
+  const m = new Map<string, number>()
+  alivePages.value.forEach((p, idx) => m.set(p.id, idx))
+  return m
+})
 
-const alivePageCount = computed(() => pages.value.filter((p: PageItem) => !p.deleted).length)
-
-const groups = computed(() => {
-  const alive = pages.value.filter((p: PageItem) => !p.deleted)
-  const out: number[][] = []
-  let cur: number[] = []
+const displayGroups = computed(() => {
+  const alive = alivePages.value
+  const out: Array<{ key: string; pages: PageItem[] }> = []
+  let cur: PageItem[] = []
   for (let i = 0; i < alive.length; i++) {
     const p = alive[i]
-    cur.push(p.originalIndex)
-    const isLast = i === alive.length - 1
-    if (p.breakAfter && !isLast) {
-      out.push(cur)
+    cur.push(p)
+    if (p.breakAfter || i === alive.length - 1) {
+      out.push({
+        key: cur.map(x => x.id).join('_'),
+        pages: cur
+      })
       cur = []
     }
   }
-  if (cur.length) out.push(cur)
   return out
 })
 
-const groupsSummary = computed(() => `${groups.value.length} 组 / ${alivePageCount.value} 页`)
+const groups = computed<number[][]>(() =>
+  displayGroups.value.map(g => g.pages.map(p => p.originalIndex))
+)
 
-function toRanges1Based(pages0: number[]): string {
-  if (pages0.length === 0) return ''
-  const pages1 = pages0.map(n => n + 1)
-  const out: string[] = []
-  let start = pages1[0]
-  let prev = pages1[0]
-  for (let i = 1; i < pages1.length; i++) {
-    const cur = pages1[i]
-    if (cur === prev + 1) {
-      prev = cur
-      continue
-    }
-    out.push(start === prev ? `${start}` : `${start}-${prev}`)
-    start = cur
-    prev = cur
+function destroySortables() {
+  for (const s of sortables) {
+    s.destroy()
   }
-  out.push(start === prev ? `${start}` : `${start}-${prev}`)
-  return out.join(',')
+  sortables = []
 }
 
-function formatGroupCompact(g: number[]): string {
-  return toRanges1Based(g)
+function initSortables() {
+  destroySortables()
+  if (isMobile.value || !workspaceRoot.value) return
+
+  const containers = Array.from(
+    workspaceRoot.value.querySelectorAll('.rf-group-pages')
+  ) as HTMLElement[]
+
+  for (const el of containers) {
+    const instance = new Sortable(el, {
+      group: 'pdf-pages',
+      animation: 150,
+      draggable: '.rf-page-card',
+      handle: '.rf-page-drag',
+      onEnd: () => {
+        if (!workspaceRoot.value) return
+        const groupEls = Array.from(
+          workspaceRoot.value.querySelectorAll('.rf-group-pages')
+        ) as HTMLElement[]
+
+        const pageMap = new Map(pages.value.map(p => [p.id, p] as const))
+        const nextAlive: PageItem[] = []
+
+        for (const gEl of groupEls) {
+          const cards = Array.from(
+            gEl.querySelectorAll('.rf-page-card[data-page-id]')
+          ) as HTMLElement[]
+          const ids = cards.map(c => c.dataset.pageId || '').filter(Boolean)
+          ids.forEach((id, idx) => {
+            const item = pageMap.get(id)
+            if (!item) return
+            // 保持目标分组内部相连，分组末尾断开
+            item.breakAfter = idx === ids.length - 1
+            nextAlive.push(item)
+          })
+        }
+
+        if (nextAlive.length === alivePages.value.length) {
+          const deleted = pages.value.filter(p => p.deleted)
+          pages.value = [...nextAlive, ...deleted]
+          sortableRenderKey.value++
+        }
+      }
+    })
+    sortables.push(instance)
+  }
 }
 
-function formatGroupFull(g: number[]): string {
-  return `页码(1-based): ${toRanges1Based(g)}`
-}
+watch(
+  [() => displayGroups.value.map(g => g.key).join('|'), isMobile, sortableRenderKey],
+  async () => {
+    await nextTick()
+    initSortables()
+  }
+)
 
 async function loadFile(f: File, inputEl?: HTMLInputElement) {
   const name = (f.name ?? '').toLowerCase()
-  const looksLikePdfByMeta = f.type === 'application/pdf' || f.type.includes('pdf') || name.endsWith('.pdf')
+  const looksLikePdfByMeta =
+    f.type === 'application/pdf' || f.type.includes('pdf') || name.endsWith('.pdf')
   if (!looksLikePdfByMeta) {
     ElMessage.error('请选择 PDF 文件')
     if (inputEl) inputEl.value = ''
@@ -261,9 +503,9 @@ async function loadFile(f: File, inputEl?: HTMLInputElement) {
     fileName.value = f.name
     pages.value = []
     pdfBytes.value = null
+    hoverMergeIdx.value = null
 
     const bytes = await f.arrayBuffer()
-
     if (!isPdfBytes(bytes)) {
       ElMessage.error('文件不是有效的 PDF')
       if (inputEl) inputEl.value = ''
@@ -280,14 +522,13 @@ async function loadFile(f: File, inputEl?: HTMLInputElement) {
         originalIndex: i,
         deleted: false,
         breakAfter: true,
-        thumbUrl: '',
-        isLast: i === n - 1
+        thumbUrl: ''
       })
     }
     pages.value = list
 
     await nextTick()
-    initSortable()
+    initSortables()
     await renderThumbs()
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
@@ -323,11 +564,10 @@ async function onPickPdf(e: Event) {
       return
     }
 
-    selectedFiles.value = result.pdfs.map(x => x.file)
-    activeFileIndex.value = 0
-
     if (result.archiveCount > 0) {
-      ElMessage.success(`已扫描并解压 ${result.archiveCount} 个压缩包，共找到 ${result.pdfs.length} 份 PDF`)
+      ElMessage.success(
+        `已扫描并解压 ${result.archiveCount} 个压缩包，共找到 ${result.pdfs.length} 份 PDF`
+      )
     }
 
     if (result.pdfs.length === 1) {
@@ -358,12 +598,6 @@ async function onPickPdf(e: Event) {
   }
 }
 
-async function onActiveFileChange() {
-  const f = selectedFiles.value[activeFileIndex.value]
-  if (!f) return
-  await loadFile(f)
-}
-
 function openPicker() {
   fileInput.value?.click()
 }
@@ -372,38 +606,16 @@ function openFolderPicker() {
   folderInput.value?.click()
 }
 
-function initSortable() {
-  if (!sortableRoot.value) return
-  sortable?.destroy()
-  sortable = new Sortable(sortableRoot.value, {
-    animation: 150,
-    draggable: '.rf-thumb-card',
-    onEnd: () => {
-      const els = Array.from(sortableRoot.value?.querySelectorAll('.rf-thumb-card[data-id]') ?? []) as HTMLElement[]
-      const ids = els.map(el => el.dataset.id ?? '')
-      const map = new Map(pages.value.map((p: PageItem) => [p.id, p] as const))
-      const next = ids.map(id => map.get(id)).filter(Boolean) as PageItem[]
-      next.forEach((p: PageItem, idx: number) => (p.isLast = idx === next.length - 1))
-      pages.value = next
-    }
-  })
-}
-
 async function renderThumbs() {
   const bytes = pdfBytes.value
   if (!bytes) return
 
-  const w = window.innerWidth
-  const cols = w > 1180 ? 5 : w > 500 ? 3 : 1
-  const gapPx = w > 500 ? 16 : 12
-
-  const containerWidth = sortableRoot.value?.clientWidth ?? w
-  const cardCssWidth = Math.max(240, Math.floor((containerWidth - gapPx * (cols - 1)) / cols))
-
-  const targetWidth = Math.min(720, cardCssWidth)
+  // 使用清晰度兼顾卡片与放大预览的分辨率
+  const targetWidth = 640
   const pixelRatio = Math.min(2, window.devicePixelRatio || 1)
 
   for (const p of pages.value) {
+    if (pdfBytes.value !== bytes) break
     const canvas = await renderPdfPageToCanvas({
       pdfBytes: bytes,
       pageNumber1: p.originalIndex + 1,
@@ -416,15 +628,61 @@ async function renderThumbs() {
 }
 
 function toggleBreakAfter(id: string) {
-  const p = pages.value.find((x: PageItem) => x.id === id)
+  const p = pages.value.find(x => x.id === id)
   if (!p) return
   p.breakAfter = !p.breakAfter
+  hoverMergeIdx.value = null
 }
 
 function toggleDelete(id: string) {
-  const p = pages.value.find((x: PageItem) => x.id === id)
+  const p = pages.value.find(x => x.id === id)
   if (!p) return
   p.deleted = !p.deleted
+  hoverMergeIdx.value = null
+}
+
+function restoreAllDeleted() {
+  pages.value.forEach(p => {
+    p.deleted = false
+  })
+}
+
+function moveAlivePage(id: string, delta: number) {
+  const alive = alivePages.value
+  const idx = alive.findIndex(p => p.id === id)
+  const targetIdx = idx + delta
+  if (idx < 0 || targetIdx < 0 || targetIdx >= alive.length) return
+
+  const a = alive[idx]
+  const b = alive[targetIdx]
+  const realA = pages.value.indexOf(a)
+  const realB = pages.value.indexOf(b)
+  if (realA < 0 || realB < 0) return
+
+  // 交换位置时保持各自所在槽位的分组边界，避免意外粘连或断裂
+  const breakA = a.breakAfter
+  const breakB = b.breakAfter
+  a.breakAfter = breakB
+  b.breakAfter = breakA
+
+  const next = [...pages.value]
+  next[realA] = b
+  next[realB] = a
+  pages.value = next
+}
+
+function splitAll() {
+  pages.value.forEach(p => {
+    p.breakAfter = true
+  })
+  hoverMergeIdx.value = null
+}
+
+function mergeAll() {
+  pages.value.forEach(p => {
+    p.breakAfter = false
+  })
+  hoverMergeIdx.value = null
 }
 
 function resetAll() {
@@ -432,16 +690,25 @@ function resetAll() {
     fileItems.value = fileItems.value.map(it => ({ ...it, deleted: false }))
     return
   }
-  pages.value.forEach((p: PageItem) => {
+  const sorted = [...pages.value].sort((a, b) => a.originalIndex - b.originalIndex)
+  sorted.forEach(p => {
     p.deleted = false
     p.breakAfter = true
   })
+  pages.value = sorted
+  hoverMergeIdx.value = null
 }
 
 function toggleFileDelete(id: string) {
   const it = fileItems.value.find(x => x.id === id)
   if (!it) return
   it.deleted = !it.deleted
+}
+
+function openZoomPreview(p: PageItem) {
+  if (!p.thumbUrl) return
+  zoomPage.value = p
+  zoomDialogVisible.value = true
 }
 
 async function confirmSplit() {
@@ -491,39 +758,342 @@ async function confirmSplit() {
 }
 
 onBeforeUnmount(() => {
-  sortable?.destroy()
-  sortable = null
+  destroySortables()
+  mql?.removeEventListener?.('change', updateIsMobile)
 })
 </script>
 
 <style scoped>
-.rf-thumb-grid {
+/* ==================== PC 大屏：流式分组容器 ==================== */
+.rf-groups-flow {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
+  align-items: stretch;
+  row-gap: 16px;
+  column-gap: 0;
+  min-width: 0;
 }
 
-.rf-thumb-card {
-  flex: 0 0 100%;
+.rf-group-unit {
+  display: inline-flex;
+  align-items: stretch;
   max-width: 100%;
+  min-width: 0;
 }
 
-@media (min-width: 500px) {
-  .rf-thumb-grid {
-    gap: 16px;
-  }
-
-  .rf-thumb-card {
-    flex-basis: calc((100% - 16px * 2) / 3);
-    max-width: calc((100% - 16px * 2) / 3);
-  }
+.rf-invoice-group {
+  background: var(--rf-surface-card);
+  border: 1.5px solid var(--rf-border);
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
-@media (min-width: 1181px) {
-  .rf-thumb-card {
-    flex-basis: calc((100% - 16px * 4) / 5);
-    max-width: calc((100% - 16px * 4) / 5);
+.rf-invoice-group.is-merged {
+  border-color: #93c5fd;
+  background: #fbfdff;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.08);
+}
+
+.rf-invoice-group.is-merge-preview {
+  border-color: var(--rf-accent);
+  border-style: dashed;
+  background: #eff6ff;
+}
+
+.rf-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.rf-group-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-text);
+}
+
+.rf-invoice-group.is-merged .rf-group-badge {
+  color: #2563eb;
+}
+
+.rf-group-pages-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rf-text-muted);
+  background: var(--rf-surface-low);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.rf-invoice-group.is-merged .rf-group-pages-count {
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+.rf-group-pages {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 0;
+  min-width: 0;
+}
+
+.rf-page-card {
+  width: 184px;
+  background: var(--rf-surface-card);
+  border: 1px solid var(--rf-border);
+  border-radius: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rf-invoice-group.is-merged .rf-page-card {
+  border-color: #dbeafe;
+}
+
+.rf-page-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rf-page-num {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: grab;
+  user-select: none;
+}
+
+.rf-drag-dots {
+  color: #94a3b8;
+  font-size: 12px;
+  letter-spacing: -1px;
+}
+
+.rf-page-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.rf-icon-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--rf-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.rf-icon-btn:hover:not(:disabled) {
+  background: var(--rf-surface-low);
+  color: var(--rf-text);
+}
+
+.rf-icon-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.rf-icon-btn--danger:hover:not(:disabled) {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.rf-thumb-btn {
+  appearance: none;
+  border: 1px solid var(--rf-border);
+  background: #ffffff;
+  padding: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  cursor: zoom-in;
+  width: 100%;
+  display: block;
+}
+
+.rf-thumb-btn:hover {
+  border-color: var(--rf-accent);
+}
+
+/* ==================== 组内页间连接桥（拆开） ==================== */
+.rf-intra-seam {
+  width: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.rf-intra-seam::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  background: #93c5fd;
+  z-index: 0;
+}
+
+/* ==================== 组间虚线分割缝（合并） ==================== */
+.rf-inter-seam {
+  width: 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.rf-inter-seam::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 50%;
+  border-left: 1.5px dashed #cbd5e1;
+  z-index: 0;
+}
+
+.rf-seam-pill {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: var(--rf-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  transition: all 0.15s ease;
+}
+
+.rf-seam-pill--split {
+  border-color: #93c5fd;
+  color: #2563eb;
+}
+
+.rf-seam-pill--split:hover {
+  background: var(--rf-accent);
+  border-color: var(--rf-accent);
+  color: #ffffff;
+}
+
+.rf-seam-pill--merge:hover {
+  border-color: var(--rf-accent);
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+/* ==================== 移动端 (< 640px)：单列纵向堆叠 + 大热区横条 ==================== */
+@media (max-width: 639px) {
+  .rf-groups-flow {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    row-gap: 0;
+  }
+
+  .rf-group-unit {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .rf-invoice-group {
+    width: 100%;
+    padding: 10px;
+  }
+
+  .rf-group-pages {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .rf-page-card {
+    width: 100%;
+    padding: 10px;
+  }
+
+  .rf-page-num {
+    font-size: 14px;
+    cursor: default;
+  }
+
+  .rf-icon-btn {
+    font-size: 14px;
+    padding: 5px 9px;
+    border: 1px solid var(--rf-border);
+    background: var(--rf-surface-card);
+  }
+
+  .rf-intra-seam {
+    width: 100%;
+    height: 42px;
+    flex-direction: row;
+  }
+
+  .rf-intra-seam::before {
+    left: 10px;
+    right: 10px;
+    top: 50%;
+    height: 2px;
+  }
+
+  .rf-inter-seam {
+    width: 100%;
+    height: 46px;
+    flex-direction: row;
+  }
+
+  .rf-inter-seam::before {
+    top: 50%;
+    bottom: auto;
+    left: 8px;
+    right: 8px;
+    border-left: 0;
+    border-top: 1.5px dashed #cbd5e1;
+  }
+
+  .rf-seam-pill {
+    font-size: 14px;
+    padding: 6px 16px;
   }
 }
 </style>
